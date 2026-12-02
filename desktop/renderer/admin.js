@@ -301,8 +301,8 @@ function viewLive() {
   const v = $('#view');
   if (!A.topics.length) { v.innerHTML = `<div class="head"><h1>${t('navLive')}</h1></div><div class="card">${t('noTopics')}</div>`; return; }
   v.innerHTML = `
-  <div class="head"><h1>${t('navLive')}</h1>${topicSelect()}<span id="stBadge"></span><span id="rt"></span><span class="spacer"></span></div>
-  <div class="card" style="margin-bottom:16px"><div class="row" id="ctl"></div><div class="small muted" id="window" style="margin-top:8px"></div></div>
+  <div class="live-top"><div class="head"><h1>${t('navLive')}</h1>${topicSelect()}<span id="stBadge"></span><span id="rt"></span><span class="spacer"></span></div>
+  <div class="card"><div class="row" id="ctl"></div><div class="small muted" id="window" style="margin-top:8px"></div></div></div>
   <div class="kpis">
     <div class="card kpi"><h3>${t('voted')}</h3><div class="big" id="kVoted">0</div><div class="bar"><i id="kBar" style="width:0"></i></div></div>
     <div class="card kpi"><h3>${t('turnout')}</h3><div class="big" id="kPct">0%</div></div>
@@ -323,17 +323,18 @@ function viewLive() {
   updateLive();
 }
 
+const put = (el, html) => { if (el._h === html) return false; el._h = html; el.innerHTML = html; return true; };
 function updateLive() {
   const tp = topic(); const s = A.stats;
   if (!tp || !$('#ctl')) return;
   const st = tp.status;
   const opt = $(`#topicSel option[value="${tp.id}"]`);
   if (opt) opt.textContent = `${tTitle(tp)} · ${t('st_' + st)}`;
-  $('#stBadge').innerHTML = `<span class="badge ${st}">${t('st_' + st)}</span>${st === 'open' && s && !s.accepting ? ` <span class="badge warn">${t('notAccepting')}</span>` : ''}`;
+  put($('#stBadge'), `<span class="badge ${st}">${t('st_' + st)}</span>${st === 'open' && s && !s.accepting ? ` <span class="badge warn">${t('notAccepting')}</span>` : ''}`);
   $('#window').textContent = [tp.open_at && `${t('scheduledAt')}: ${fmtDate(tp.open_at)}`, tp.close_at && `${t('endsAt')}: ${fmtDate(tp.close_at)}`].filter(Boolean).join(' · ');
   const ctl = $('#ctl');
   const nextA = { draft: 'open', open: 'close', closed: 'reveal' }[st];
-  ctl.innerHTML = `
+  if (put(ctl, `
     <button class="btn ok ${nextA === 'open' ? 'next' : ''}" data-a="open" ${['draft', 'closed'].includes(st) ? '' : `disabled title="${t('whyOpen')}"`}>${ic('play')}${t('openVoting')}</button>
     <button class="btn warn ${nextA === 'close' ? 'next' : ''}" data-a="close" ${st === 'open' ? '' : `disabled title="${t('whyClose')}"`}>${ic('stop')}${t('closeVoting')}</button>
     <button class="btn gold ${nextA === 'reveal' ? 'next' : ''}" data-a="reveal" ${st === 'closed' ? '' : 'disabled'} title="${t('revealOnlyAfter')}">${ic('trophy')}${t('reveal')}</button>
@@ -341,18 +342,17 @@ function updateLive() {
     <span class="spacer"></span>
     <button class="btn ghost" data-a="xlsx" ${s ? '' : `disabled title="${t('whyNoData')}"`}>${ic('download')}${t('exportXlsx')}</button>
     <button class="btn ghost" data-a="pdf" ${s ? '' : `disabled title="${t('whyNoData')}"`}>${ic('download')}${t('exportPdf')}</button>
-    <span class="vsep"></span><button class="btn danger" data-a="reset" ${st === 'open' ? `disabled title="${t('whyReset')}"` : ''}>${ic('reset')}${t('resetTopic')}</button>`;
-  $$('button', ctl).forEach((b) => { b.onclick = () => control(b.dataset.a); });
+    <span class="vsep"></span><button class="btn danger" data-a="reset" ${st === 'open' ? `disabled title="${t('whyReset')}"` : ''}>${ic('reset')}${t('resetTopic')}</button>`)) $$('button', ctl).forEach((b) => { b.onclick = () => control(b.dataset.a); });
 
-  $('#dispBtns').innerHTML = A.display.open
+  if (put($('#dispBtns'), A.display.open
     ? `<button class="btn ghost sm" id="dFs">${ic('expand')}${t('fullscreen')}</button><button class="btn danger sm" id="dClose">${t('closeDisplay')}</button>`
-    : `<button class="btn" id="dOpen">${ic('monitor')}${t('openDisplay')}</button>`;
-  if ($('#dOpen')) $('#dOpen').onclick = async () => { await window.kcs.display.open(); A.display.open = true; if (A.display.mode === 'idle' && st === 'open') A.display.mode = 'voting'; pushDisplay(); updateLive(); };
+    : `<button class="btn" id="dOpen">${ic('monitor')}${t('openDisplay')}</button>`)) {
+  if ($('#dOpen')) $('#dOpen').onclick = async () => { await window.kcs.display.open(); A.display.open = true; if (A.display.mode === 'idle' && topic()?.status === 'open') A.display.mode = 'voting'; pushDisplay(); updateLive(); };
   if ($('#dFs')) $('#dFs').onclick = () => window.kcs.display.fullscreen();
   if ($('#dClose')) $('#dClose').onclick = async () => { await window.kcs.display.close(); A.display.open = false; updateLive(); };
+  }
   const modes = ['idle', 'voting', 'reveal', 'ranking', 'rules'];
-  $('#modes').innerHTML = modes.map((m) => `<button class="btn ghost ${A.display.mode === m ? 'active' : ''}" data-m="${m}" ${['reveal', 'ranking'].includes(m) && st !== 'revealed' ? 'disabled' : ''}>${t('dm_' + m)}</button>`).join('');
-  $$('#modes button').forEach((b) => { b.onclick = () => setDisplayMode(b.dataset.m); });
+  if (put($('#modes'), modes.map((m) => `<button class="btn ghost ${A.display.mode === m ? 'active' : ''}" data-m="${m}" ${['reveal', 'ranking'].includes(m) && st !== 'revealed' ? 'disabled' : ''}>${t('dm_' + m)}</button>`).join(''))) $$('#modes button').forEach((b) => { b.onclick = () => setDisplayMode(b.dataset.m); });
   $('#dispHint').textContent = st !== 'revealed' ? t('revealOnlyAfter') : '';
 
   if (!s) return;
@@ -369,21 +369,19 @@ function updateLive() {
   const anyTie = s.scores.some((x) => x.is_tie && Number(x.score) > 0);
   $('#tieHint').textContent = anyTie ? `⚠ ${t('tieHint')}` : '';
   const isTie = (x) => x.is_tie && Number(x.score) > 0;
-  $('#rankBody').innerHTML = s.scores.map((x, i) => `<tr class="${isTie(x) ? 'tie' : ''} ${i === 0 ? 'first' : ''}">
+  if (put($('#rankBody'), s.scores.map((x, i) => `<tr class="${isTie(x) ? 'tie' : ''} ${i === 0 ? 'first' : ''}">
     <td><span class="rankno r${x.rank}">${x.rank}</span></td><td>${esc(oLabel(x))}${isTie(x) ? ` <span class="badge warn">${t('tie')}</span>` : ''}${personText(personOf(tp, x.option_id)) ? `<div class="small muted">${ic('user')} ${esc(personText(personOf(tp, x.option_id)))}</div>` : ''}</td>
     <td class="num">${tp.weighting_enabled ? Number(x.score).toFixed(4) : x.score}</td><td class="num">${x.raw_votes}</td>
-    <td>${isTie(x) ? `<button class="btn ghost icon" data-mv="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="up">${ic('up')}</button><button class="btn ghost icon" data-mv="1" data-i="${i}" ${i === s.scores.length - 1 ? 'disabled' : ''} aria-label="down">${ic('down')}</button>` : ''}</td></tr>`).join('');
-  $$('#rankBody [data-mv]').forEach((b) => { b.onclick = () => moveTie(Number(b.dataset.i), Number(b.dataset.mv)); });
+    <td>${isTie(x) ? `<button class="btn ghost icon" data-mv="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="up">${ic('up')}</button><button class="btn ghost icon" data-mv="1" data-i="${i}" ${i === s.scores.length - 1 ? 'disabled' : ''} aria-label="down">${ic('down')}</button>` : ''}</td></tr>`).join(''))) $$('#rankBody [data-mv]').forEach((b) => { b.onclick = () => moveTie(Number(b.dataset.i), Number(b.dataset.mv)); });
 
-  $('#toBody').innerHTML = s.turnout.map((d) => `<tr class="${d.low_turnout ? 'low' : ''}">
+  if (put($('#toBody'), s.turnout.map((d) => `<tr class="${d.low_turnout ? 'low' : ''}">
     <td>${esc(d.department)}</td><td class="num">${d.headcount}</td><td class="num">${d.voted}</td><td class="num">${d.turnout_pct ?? '—'}</td>
     <td>${d.low_turnout ? `<span class="badge warn">${ic('warn')}${t('lowTurnout')}</span>` : ''}</td>
     <td>${d.low_turnout && tp.weighting_enabled && tp.exclude_low_turnout
-      ? `<button class="btn ${d.excluded ? 'ghost' : 'danger'} sm" data-dept="${esc(d.department)}">${d.excluded ? t('include') : t('exclude')}</button> <span class="small muted">${d.excluded ? t('excluded') : t('included')}</span>` : ''}</td></tr>`).join('');
-  $$('#toBody [data-dept]').forEach((b) => { b.onclick = () => toggleInclude(b.dataset.dept); });
+      ? `<button class="btn ${d.excluded ? 'ghost' : 'danger'} sm" data-dept="${esc(d.department)}">${d.excluded ? t('include') : t('exclude')}</button> <span class="small muted">${d.excluded ? t('excluded') : t('included')}</span>` : ''}</td></tr>`).join(''))) $$('#toBody [data-dept]').forEach((b) => { b.onclick = () => toggleInclude(b.dataset.dept); });
 
   const r = rulesText(tp, A.lang);
-  $('#rulesCard').innerHTML = `<h2>${esc(r.title)}</h2><ol>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`;
+  put($('#rulesCard'), `<h2>${esc(r.title)}</h2><ol>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`);
 }
 
 async function moveTie(i, dir) {

@@ -151,3 +151,7 @@ table.audit td:first-child { min-width: 150px; }
 table.audit td { vertical-align: top; }
 .kv { display: inline-block; margin: 0 6px 4px 0; padding: 2px 8px; border-radius: 6px; background: var(--blue-50); font-size: 12.5px; word-break: break-word; }
 .kv i { font-style: normal; color: var(--muted); margin-right: 4px; }
+
+/* live: status + controls stay visible while scrolling */
+.live-top { position: sticky; top: -24px; z-index: 5; margin: -24px -28px 16px; padding: 24px 28px 12px; background: var(--bg); }
+.live-top .head { margin-bottom: 12px; }
