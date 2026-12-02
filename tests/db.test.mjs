@@ -176,6 +176,10 @@ describe('scoring', () => {
     assert.equal(num(s.by.A.score), 1);
     assert.equal(s.by.B.raw_votes, 10);                   // raw counts still shown
 
+    // re-including a department is only allowed once voting is closed, so an
+    // admin can't flip it mid-vote after seeing live leaning results
+    await assert.rejects(asAdmin(db, () => rpc(db, `select admin_set_low_turnout_included($1, array['A'])`, [t.id])), /CLOSE_FIRST/);
+    await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'closed')`, [t.id]));
     await asAdmin(db, () => rpc(db, `select admin_set_low_turnout_included($1, array['A'])`, [t.id]));
     s = await scores(db, t.id);
     assert.equal(s.turnout.find((d) => d.department === 'A').excluded, false);

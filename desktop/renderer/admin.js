@@ -378,7 +378,10 @@ function updateLive() {
     <td>${esc(d.department)}</td><td class="num">${d.headcount}</td><td class="num">${d.voted}</td><td class="num">${d.turnout_pct ?? '—'}</td>
     <td>${d.low_turnout ? `<span class="badge warn">${ic('warn')}${t('lowTurnout')}</span>` : ''}</td>
     <td>${d.low_turnout && tp.weighting_enabled && tp.exclude_low_turnout
-      ? `<button class="btn ${d.excluded ? 'ghost' : 'danger'} sm" data-dept="${esc(d.department)}">${d.excluded ? t('include') : t('exclude')}</button> <span class="small muted">${d.excluded ? t('excluded') : t('included')}</span>` : ''}</td></tr>`).join(''))) $$('#toBody [data-dept]').forEach((b) => { b.onclick = () => toggleInclude(b.dataset.dept); });
+      ? (st === 'open'
+          ? `<span class="small muted" title="${t('whyToggleLocked')}">${d.excluded ? t('excluded') : t('included')}</span>`
+          : `<button class="btn ${d.excluded ? 'ghost' : 'danger'} sm" data-dept="${esc(d.department)}">${d.excluded ? t('include') : t('exclude')}</button> <span class="small muted">${d.excluded ? t('excluded') : t('included')}</span>`)
+      : ''}</td></tr>`).join(''))) $$('#toBody button[data-dept]').forEach((b) => { b.onclick = () => toggleInclude(b.dataset.dept); });
 
   const r = rulesText(tp, A.lang);
   put($('#rulesCard'), `<h2>${esc(r.title)}</h2><ol>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`);
