@@ -718,15 +718,20 @@ async function viewQr() {
 }
 
 // ---- Audit
+function auditDetails(d) {
+  if (d == null || typeof d !== 'object') return d == null ? '' : esc(d);
+  const short = (x) => { const v = typeof x === 'object' && x !== null ? JSON.stringify(x) : String(x ?? '—'); return v.length > 70 ? v.slice(0, 70) + '…' : v; };
+  return Object.entries(d).map(([k, x]) => `<span class="kv"><i>${esc(k)}</i> ${esc(short(x))}</span>`).join('');
+}
 async function viewAudit() {
   const v = $('#view');
-  v.innerHTML = `<div class="head"><h1>${t('navAudit')}</h1><span class="spacer"></span><button class="btn ghost" id="ref">⟳ ${t('refresh')}</button></div>
-    <div class="card"><div class="tablewrap" style="max-height:none"><table><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>${t('topic')}</th><th>${t('details')}</th></tr></thead><tbody id="aBody"></tbody></table></div></div>`;
+  v.innerHTML = `<div class="head"><h1>${t('navAudit')}</h1><span class="spacer"></span><button class="btn ghost" id="ref">${ic('reset')}${t('refresh')}</button></div>
+    <div class="card"><div class="tablewrap" style="max-height:none"><table class="audit"><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>${t('topic')}</th><th>${t('details')}</th></tr></thead><tbody id="aBody"></tbody></table></div></div>`;
   $('#ref').onclick = viewAudit;
   try {
     const rows = await rpc('admin_audit', { p_limit: 300 });
     const name = (id) => tTitle(A.topics.find((x) => x.id === id)) || (id ? id.slice(0, 8) : '');
-    $('#aBody').innerHTML = rows.map((r) => `<tr><td class="small">${fmtDate(r.at)}</td><td><b>${esc(r.action)}</b></td><td>${esc(name(r.topic_id))}</td><td class="mono">${esc(JSON.stringify(r.details))}</td></tr>`).join('');
+    $('#aBody').innerHTML = rows.map((r) => `<tr><td class="small nowrap">${fmtDate(r.at)}</td><td><b>${esc(r.action)}</b></td><td>${esc(name(r.topic_id))}</td><td>${auditDetails(r.details)}</td></tr>`).join('');
   } catch (e) { fail(e); }
 }
 
