@@ -259,7 +259,7 @@ async function pushDisplay() {
   const state = {
     lang: A.lang, mode, nonce: A.display.nonce,
     topic: tp && { id: tp.id, title: tp.title, title_en: tp.title_en, description: tp.description, description_en: tp.description_en, status: tp.status,
-      weighting_enabled: tp.weighting_enabled, self_vote_weight: tp.self_vote_weight, min_turnout_pct: tp.min_turnout_pct, exclude_low_turnout: tp.exclude_low_turnout },
+      weighting_enabled: tp.weighting_enabled, self_vote_weight: tp.self_vote_weight, min_turnout_pct: tp.min_turnout_pct, min_dept_voters: tp.min_dept_voters, exclude_low_turnout: tp.exclude_low_turnout },
     voted: s ? s.voted : 0, eligible: s ? s.eligible : 0,
     voterUrl: A.cfg?.voterUrl || '', qr: A.qr,
     // results leave this window ONLY after the topic is revealed
@@ -442,16 +442,16 @@ function exportData() {
   const L = A.lang === 'th'
     ? { ranking: 'อันดับ', turnout: 'อัตรามาโหวต', rules: 'กติกา', exported: 'ส่งออกเมื่อ', voted: 'โหวตแล้ว', method: 'วิธีคิดคะแนน', tie: 'เสมอ',
       rankCols: ['อันดับ', 'ตัวเลือก', 'แผนก', 'คะแนน', 'เสียงดิบ', 'เสมอ'], turnoutCols: ['แผนก', 'พนักงาน', 'มาโหวต', 'อัตรา', 'มาโหวตน้อย', 'ไม่นับ'],
-      weightedName: 'ถ่วงน้ำหนักตามแผนก', rawName: '1 คน 1 เสียง', params: 'พารามิเตอร์', selfW: 'น้ำหนักโหวตแผนกตัวเอง', minT: 'อัตรามาโหวตขั้นต่ำ', excl: 'ไม่นับแผนกที่มาโหวตน้อย', yes: 'ใช่', no: 'ไม่', status: 'สถานะ', page: 'รายงานผลการโหวต' }
+      weightedName: 'ถ่วงน้ำหนักตามแผนก', rawName: '1 คน 1 เสียง', params: 'พารามิเตอร์', selfW: 'น้ำหนักโหวตแผนกตัวเอง', minT: 'อัตรามาโหวตขั้นต่ำ', minD: 'ผู้โหวตขั้นต่ำต่อแผนก (เพื่อได้ครบ 1 คะแนน)', excl: 'ไม่นับแผนกที่มาโหวตน้อย', yes: 'ใช่', no: 'ไม่', status: 'สถานะ', page: 'รายงานผลการโหวต' }
     : { ranking: 'Ranking', turnout: 'Turnout', rules: 'Rules', exported: 'Exported', voted: 'Voted', method: 'Method', tie: 'Tie',
       rankCols: ['Rank', 'Option', 'Department', 'Score', 'Raw votes', 'Tie'], turnoutCols: ['Department', 'Staff', 'Voted', 'Rate', 'Low turnout', 'Excluded'],
-      weightedName: 'Department-weighted', rawName: 'One person one vote', params: 'Parameters', selfW: 'Own-department weight', minT: 'Minimum turnout', excl: 'Exclude low turnout', yes: 'Yes', no: 'No', status: 'Status', page: 'Voting results report' };
+      weightedName: 'Department-weighted', rawName: 'One person one vote', params: 'Parameters', selfW: 'Own-department weight', minT: 'Minimum turnout', minD: 'Voters per department for a full point', excl: 'Exclude low turnout', yes: 'Yes', no: 'No', status: 'Status', page: 'Voting results report' };
   return {
     lang: A.lang, title: tTitle(tp), description: (A.lang === 'en' && tp.description_en) || tp.description || '',
     status: t('st_' + tp.status), exportedAt: new Date().toLocaleString(A.lang === 'th' ? 'th-TH' : 'en-GB'),
     voted: s.voted, eligible: s.eligible, weighted: tp.weighting_enabled,
     method: tp.weighting_enabled ? L.weightedName : L.rawName,
-    params: tp.weighting_enabled ? [[L.selfW, `×${Number(tp.self_vote_weight)}`], [L.minT, `${Number(tp.min_turnout_pct)}%`], [L.excl, tp.exclude_low_turnout ? L.yes : L.no]] : [],
+    params: tp.weighting_enabled ? [[L.selfW, `×${Number(tp.self_vote_weight)}`], [L.minT, `${Number(tp.min_turnout_pct)}%`], [L.minD, Number(tp.min_dept_voters ?? 1)], [L.excl, tp.exclude_low_turnout ? L.yes : L.no]] : [],
     scores: s.scores.map((x) => ({ rank: x.rank, label: oLabel(x), person: personText(personOf(tp, x.option_id)), department: x.department, score: x.score, raw_votes: x.raw_votes, is_tie: x.is_tie && Number(x.score) > 0 })),
     turnout: s.turnout, rulesTitle: r.title, rules: r.lines, rulesLines: [r.title, ...r.lines.map((l, i) => `${i + 1}. ${l}`)], labels: L,
   };
@@ -476,7 +476,7 @@ function drawTopicList() {
 function editTopic(id) {
   A.editing = id;
   drawTopicList();
-  const tp = id ? A.topics.find((x) => x.id === id) : { title: '', options: [], weighting_enabled: true, self_vote_weight: 0.5, min_turnout_pct: 30, exclude_low_turnout: true, allow_undo: true, votes: 0 };
+  const tp = id ? A.topics.find((x) => x.id === id) : { title: '', options: [], weighting_enabled: true, self_vote_weight: 0.5, min_turnout_pct: 30, min_dept_voters: 3, exclude_low_turnout: true, allow_undo: true, votes: 0 };
   const locked = tp.votes > 0;
   const deptOpts = (sel) => `<option value="">${t('none')}</option>${A.depts.map((d) => `<option ${d.department === sel ? 'selected' : ''}>${esc(d.department)}</option>`).join('')}`;
   const optRow = (o, i) => `<div class="opt-row" data-id="${o.id || ''}"><span class="n">${i + 1}</span>
@@ -505,7 +505,9 @@ function editTopic(id) {
     <fieldset><legend>${t('scoring')}</legend>
       <label class="check"><input type="checkbox" id="fW" ${tp.weighting_enabled ? 'checked' : ''}>${t('weighting')}</label>
       <div class="grid g2"><label class="f">${t('selfWeight')}<input id="fSelf" type="number" min="0" max="1" step="0.05" value="${Number(tp.self_vote_weight)}"></label>
-      <label class="f">${t('minTurnout')}<input id="fMin" type="number" min="0" max="100" step="1" value="${Number(tp.min_turnout_pct)}"></label></div>
+      <label class="f">${t('minTurnout')}<input id="fMin" type="number" min="0" max="100" step="1" value="${Number(tp.min_turnout_pct)}"></label>
+      <label class="f">${t('minDeptVoters')}<input id="fMinD" type="number" min="1" max="100" step="1" value="${Number(tp.min_dept_voters ?? 1)}"></label></div>
+      <div class="hint">${t('minDeptHint')}</div>
       <label class="check"><input type="checkbox" id="fEx" ${tp.exclude_low_turnout ? 'checked' : ''}>${t('excludeLow')}</label>
       <label class="check"><input type="checkbox" id="fUndo" ${tp.allow_undo ? 'checked' : ''}>${t('allowUndo')}</label>
       <div class="hint">${ic('lock')} ${t('allowUndoHint')}</div></fieldset>
@@ -539,7 +541,7 @@ function editTopic(id) {
       id: id || undefined, title: $('#fTitle').value, title_en: $('#fTitleEn').value, description: $('#fDesc').value, description_en: $('#fDescEn').value,
       open_at: iso($('#fOpen').value), close_at: iso($('#fClose').value),
       weighting_enabled: $('#fW').checked, self_vote_weight: Math.min(1, Math.max(0, Number($('#fSelf').value) || 0)),
-      min_turnout_pct: Math.min(100, Math.max(0, Number($('#fMin').value) || 0)), exclude_low_turnout: $('#fEx').checked, allow_undo: $('#fUndo').checked,
+      min_turnout_pct: Math.min(100, Math.max(0, Number($('#fMin').value) || 0)), min_dept_voters: Math.min(100, Math.max(1, Math.round(Number($('#fMinD').value)) || 1)), exclude_low_turnout: $('#fEx').checked, allow_undo: $('#fUndo').checked,
       options: $$('.opt-row[data-id]', optsEl).map((r) => ({ id: r.dataset.id || undefined, label: $('.oTh', r).value.trim(), label_en: $('.oEn', r).value.trim(), department: $('.oDept', r).value, person_name: $('.oName', r).value.trim(), person_title: $('.oPos', r).value.trim() }))
         .filter((o) => o.label),
     };

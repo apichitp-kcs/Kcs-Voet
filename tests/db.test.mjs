@@ -66,6 +66,7 @@ async function createDeptTopic(db, depts, extra = {}) {
     const [{ id }] = await rpc(db, 'select admin_save_topic($1::jsonb) as id', [JSON.stringify({
       title: 'แผนกยอดเยี่ยม', title_en: 'Best department',
       options: depts.map((d) => ({ label: `แผนก ${d}`, label_en: `Dept ${d}`, department: d })),
+      min_dept_voters: 1,
       ...extra,
     })]);
     await rpc(db, `select admin_set_status($1, 'open')`, [id]);
@@ -159,6 +160,20 @@ describe('scoring', () => {
     const s = await scores(db, t.id);
     assert.equal(num(s.by.B.score), 1);   // only department A's 1.0
     assert.equal(num(s.by.A.score), 0);
+  });
+
+  test('a department with fewer voters than min_dept_voters gives a proportional share of its point', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { A: 10, B: 10, C: 10 });
+    const t = await createDeptTopic(db, ['A', 'B', 'C'], { min_dept_voters: 3, min_turnout_pct: 0 });
+    await castMany(db, t.id, e.B.slice(0, 1), t.opt.A);   // 1 voter  -> 1/3 point
+    await castMany(db, t.id, e.C.slice(0, 2), t.opt.B);   // 2 voters -> 2/3 point
+    let s = await scores(db, t.id);
+    assert.equal(num(s.by.A.score), 0.333333);
+    assert.equal(num(s.by.B.score), 0.666667);
+    await castMany(db, t.id, e.C.slice(2, 3), t.opt.B);   // 3 voters -> full point
+    s = await scores(db, t.id);
+    assert.equal(num(s.by.B.score), 1);
   });
 
   test('low-turnout departments are flagged, excluded, and can be re-included', async () => {
