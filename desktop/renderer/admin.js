@@ -581,6 +581,7 @@ async function viewEmployees() {
   $('#imp').onclick = async () => { try { const d = await window.kcs.xlsx.open(); if (d) { A.importData = d; drawImport(true); } } catch (e) { fail(e); } };
   try {
     const [depts, emps] = await Promise.all([rpc('admin_departments'), rpc('admin_list_employees')]);
+    if (!$('#dBody')) return;
     $('#dBody').innerHTML = depts.map((d) => `<tr><td>${esc(d.department)}</td><td class="num">${d.headcount}</td></tr>`).join('')
       + `<tr class="first"><td>Σ</td><td class="num">${depts.reduce((a, d) => a + d.headcount, 0)}</td></tr>`;
     const draw = () => {
@@ -594,6 +595,7 @@ async function viewEmployees() {
 }
 function drawImport(autoMap) {
   const d = A.importData; const box = $('#impBox');
+  if (!box) return;
   if (autoMap) {
     const head = d.rows[0] || [];
     d.hasHeader = head.some((h) => Object.values(HEAD_RX).some((rx) => rx.test(h)));
@@ -706,7 +708,7 @@ async function viewQr() {
         <label class="f">${t('voterUrl')}<div class="row" style="flex-wrap:nowrap"><input id="vUrl" type="url" value="${esc(url)}" placeholder="https://kcs-vote.pages.dev"><button class="btn ghost" id="saveUrl">${t('setVoterUrl')}</button></div></label>
         <div class="row"><button class="btn" id="qPng" ${url ? '' : 'disabled'}>${ic('download')}${t('savePng')}</button><button class="btn ghost" id="qPdf" ${url ? '' : 'disabled'}>${ic('download')}${t('posterPdf')}</button><button class="btn ghost" id="qPrint" ${url ? '' : 'disabled'}>${ic('print')}${t('print')}</button></div>
         ${url ? `<a class="mono" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : ''}</div></div>`;
-  if (url) $('#qrImg').src = await window.kcs.qr.dataUrl(url);
+  if (url) { const src = await window.kcs.qr.dataUrl(url); if ($('#qrImg')) $('#qrImg').src = src; }
   const poster = () => ({ url, title: tTitle(topic()) || 'KCS Vote', head: t('posterTitle'), sub: t('posterSub') });
   $('#saveUrl').onclick = async () => {
     const u = $('#vUrl').value.trim();
@@ -733,6 +735,7 @@ async function viewAudit() {
   $('#ref').onclick = viewAudit;
   try {
     const rows = await rpc('admin_audit', { p_limit: 300 });
+    if (!$('#aBody')) return;
     const name = (id) => tTitle(A.topics.find((x) => x.id === id)) || (id ? id.slice(0, 8) : '');
     $('#aBody').innerHTML = rows.map((r) => `<tr><td class="small nowrap">${fmtDate(r.at)}</td><td><b>${esc(r.action)}</b></td><td>${esc(name(r.topic_id))}</td><td>${auditDetails(r.details)}</td></tr>`).join('');
   } catch (e) { fail(e); }
