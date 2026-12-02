@@ -22,6 +22,25 @@ const oLabel = (o) => (A.lang === 'en' && o.label_en) || o.label;
 const personOf = (tp, optionId) => { const o = tp?.options?.find((x) => x.id === optionId); return { person_name: o?.person_name || null, person_title: o?.person_title || null }; };
 const personText = (p) => [p.person_name, p.person_title].filter(Boolean).join(' · ');
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString(A.lang === 'th' ? 'th-TH' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const ICONS = {
+  play: '<polygon points="6 4 20 12 6 20"/>', stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', upload: '<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>',
+  print: '<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7"/>',
+  reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>', expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  warn: '<path d="M12 3 2 20h20zM12 10v5M12 18h.01"/>', up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>', vote: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', file: '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h6M9 17h6"/>',
+  qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v7h-4M14 21h.01"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+};
+const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 const toLocalInput = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
 
 // ---------------------------------------------------------------- feedback
@@ -53,8 +72,8 @@ function ask({ title, body = '', input = null, ok = t('save'), danger = false, p
     const done = (v) => { m.hidden = true; m.innerHTML = ''; resolve(v); };
     $('#mNo').onclick = () => done(null);
     $('#mOk').onclick = () => done(input !== null ? $('#mIn').value : true);
-    m.onkeydown = (e) => { if (e.key === 'Escape') done(null); if (e.key === 'Enter') $('#mOk').click(); };
-    ($('#mIn') || $('#mOk')).focus();
+    m.onkeydown = (e) => { if (e.key === 'Escape') done(null); if (e.key === 'Enter' && !danger && e.target.tagName !== 'BUTTON') $('#mOk').click(); };
+    ($('#mIn') || (danger ? $('#mNo') : $('#mOk'))).focus();
   });
 }
 
@@ -174,9 +193,9 @@ function setLang(l) {
 function applyStaticText() {
   $$('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
   $('#langBtn').textContent = A.lang === 'th' ? 'EN' : 'ไทย';
-  const items = [['live', '📊', 'navLive'], ['topics', '🗳️', 'navTopics'], ['employees', '👥', 'navEmployees'], ['undo', '↩️', 'navUndo'],
-    ['rules', '📜', 'navRules'], ['qr', '▦', 'navQr'], ['audit', '🧾', 'navAudit'], ['settings', '⚙️', 'navSettings']];
-  $('#nav').innerHTML = items.map(([id, ico, k]) => `<button data-view="${id}" class="${A.view === id ? 'on' : ''}"><span class="ico">${ico}</span>${t(k)}</button>`).join('');
+  const items = [['live', 'chart', 'navLive'], ['topics', 'vote', 'navTopics'], ['employees', 'users', 'navEmployees'], ['undo', 'undo', 'navUndo'],
+    ['rules', 'file', 'navRules'], ['qr', 'qr', 'navQr'], ['audit', 'list', 'navAudit'], ['settings', 'gear', 'navSettings']];
+  $('#nav').innerHTML = items.map(([id, ico, k]) => `<button data-view="${id}" class="${A.view === id ? 'on' : ''}"><span class="ico">${ic(ico)}</span>${t(k)}</button>`).join('');
   $$('#nav button').forEach((b) => { b.onclick = () => show(b.dataset.view); });
 }
 
@@ -287,9 +306,8 @@ function viewLive() {
   <div class="kpis">
     <div class="card kpi"><h3>${t('voted')}</h3><div class="big" id="kVoted">0</div><div class="bar"><i id="kBar" style="width:0"></i></div></div>
     <div class="card kpi"><h3>${t('turnout')}</h3><div class="big" id="kPct">0%</div></div>
-    <div class="card kpi display-ctl"><h3>${t('display')}</h3><div class="row" id="dispBtns"></div></div>
   </div>
-  <div class="card display-ctl" style="margin-bottom:16px"><div class="row"><h2 style="margin:0">${t('display')}</h2><span class="small muted" id="dispHint"></span></div><div class="modes" id="modes"></div></div>
+  <div class="card display-ctl" style="margin-bottom:16px"><div class="row"><h2 style="margin:0">${t('display')}</h2><span class="small muted" id="dispHint"></span><span class="spacer"></span><span class="row" id="dispBtns"></span></div><div class="modes" id="modes"></div></div>
   <div class="grid g-live">
     <div class="card"><h2 id="chartTitle"></h2><div class="chart" id="chart"><div class="chart-empty" id="chartEmpty">—</div></div></div>
     <div class="card"><div class="row"><h2 style="margin:0">${t('ranking')}</h2><span class="small muted" id="tieHint"></span></div>
@@ -314,20 +332,21 @@ function updateLive() {
   $('#stBadge').innerHTML = `<span class="badge ${st}">${t('st_' + st)}</span>${st === 'open' && s && !s.accepting ? ` <span class="badge warn">${t('notAccepting')}</span>` : ''}`;
   $('#window').textContent = [tp.open_at && `${t('scheduledAt')}: ${fmtDate(tp.open_at)}`, tp.close_at && `${t('endsAt')}: ${fmtDate(tp.close_at)}`].filter(Boolean).join(' · ');
   const ctl = $('#ctl');
+  const nextA = { draft: 'open', open: 'close', closed: 'reveal' }[st];
   ctl.innerHTML = `
-    <button class="btn ok" data-a="open" ${['draft', 'closed'].includes(st) ? '' : 'disabled'}>▶ ${t('openVoting')}</button>
-    <button class="btn warn" data-a="close" ${st === 'open' ? '' : 'disabled'}>■ ${t('closeVoting')}</button>
-    <button class="btn gold" data-a="reveal" ${st === 'closed' ? '' : 'disabled'} title="${t('revealOnlyAfter')}">🏆 ${t('reveal')}</button>
+    <button class="btn ok ${nextA === 'open' ? 'next' : ''}" data-a="open" ${['draft', 'closed'].includes(st) ? '' : `disabled title="${t('whyOpen')}"`}>${ic('play')}${t('openVoting')}</button>
+    <button class="btn warn ${nextA === 'close' ? 'next' : ''}" data-a="close" ${st === 'open' ? '' : `disabled title="${t('whyClose')}"`}>${ic('stop')}${t('closeVoting')}</button>
+    <button class="btn gold ${nextA === 'reveal' ? 'next' : ''}" data-a="reveal" ${st === 'closed' ? '' : 'disabled'} title="${t('revealOnlyAfter')}">${ic('trophy')}${t('reveal')}</button>
     ${st === 'revealed' ? `<button class="btn ghost" data-a="hide">${t('hideResults')}</button>` : ''}
     <span class="spacer"></span>
-    <button class="btn ghost" data-a="xlsx" ${s ? '' : 'disabled'}>⬇ ${t('exportXlsx')}</button>
-    <button class="btn ghost" data-a="pdf" ${s ? '' : 'disabled'}>⬇ ${t('exportPdf')}</button>
-    <button class="btn danger" data-a="reset" ${st === 'open' ? 'disabled' : ''}>⟲ ${t('resetTopic')}</button>`;
+    <button class="btn ghost" data-a="xlsx" ${s ? '' : `disabled title="${t('whyNoData')}"`}>${ic('download')}${t('exportXlsx')}</button>
+    <button class="btn ghost" data-a="pdf" ${s ? '' : `disabled title="${t('whyNoData')}"`}>${ic('download')}${t('exportPdf')}</button>
+    <span class="vsep"></span><button class="btn danger" data-a="reset" ${st === 'open' ? `disabled title="${t('whyReset')}"` : ''}>${ic('reset')}${t('resetTopic')}</button>`;
   $$('button', ctl).forEach((b) => { b.onclick = () => control(b.dataset.a); });
 
   $('#dispBtns').innerHTML = A.display.open
-    ? `<button class="btn ghost sm" id="dFs">⛶ ${t('fullscreen')}</button><button class="btn danger sm" id="dClose">${t('closeDisplay')}</button>`
-    : `<button class="btn" id="dOpen">🖥 ${t('openDisplay')}</button>`;
+    ? `<button class="btn ghost sm" id="dFs">${ic('expand')}${t('fullscreen')}</button><button class="btn danger sm" id="dClose">${t('closeDisplay')}</button>`
+    : `<button class="btn" id="dOpen">${ic('monitor')}${t('openDisplay')}</button>`;
   if ($('#dOpen')) $('#dOpen').onclick = async () => { await window.kcs.display.open(); A.display.open = true; if (A.display.mode === 'idle' && st === 'open') A.display.mode = 'voting'; pushDisplay(); updateLive(); };
   if ($('#dFs')) $('#dFs').onclick = () => window.kcs.display.fullscreen();
   if ($('#dClose')) $('#dClose').onclick = async () => { await window.kcs.display.close(); A.display.open = false; updateLive(); };
@@ -351,14 +370,14 @@ function updateLive() {
   $('#tieHint').textContent = anyTie ? `⚠ ${t('tieHint')}` : '';
   const isTie = (x) => x.is_tie && Number(x.score) > 0;
   $('#rankBody').innerHTML = s.scores.map((x, i) => `<tr class="${isTie(x) ? 'tie' : ''} ${i === 0 ? 'first' : ''}">
-    <td><span class="rankno r${x.rank}">${x.rank}</span></td><td>${esc(oLabel(x))}${isTie(x) ? ` <span class="badge warn">${t('tie')}</span>` : ''}${personText(personOf(tp, x.option_id)) ? `<div class="small muted">👤 ${esc(personText(personOf(tp, x.option_id)))}</div>` : ''}</td>
+    <td><span class="rankno r${x.rank}">${x.rank}</span></td><td>${esc(oLabel(x))}${isTie(x) ? ` <span class="badge warn">${t('tie')}</span>` : ''}${personText(personOf(tp, x.option_id)) ? `<div class="small muted">${ic('user')} ${esc(personText(personOf(tp, x.option_id)))}</div>` : ''}</td>
     <td class="num">${tp.weighting_enabled ? Number(x.score).toFixed(4) : x.score}</td><td class="num">${x.raw_votes}</td>
-    <td>${isTie(x) ? `<button class="btn ghost icon" data-mv="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''}>▲</button><button class="btn ghost icon" data-mv="1" data-i="${i}" ${i === s.scores.length - 1 ? 'disabled' : ''}>▼</button>` : ''}</td></tr>`).join('');
+    <td>${isTie(x) ? `<button class="btn ghost icon" data-mv="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="up">${ic('up')}</button><button class="btn ghost icon" data-mv="1" data-i="${i}" ${i === s.scores.length - 1 ? 'disabled' : ''} aria-label="down">${ic('down')}</button>` : ''}</td></tr>`).join('');
   $$('#rankBody [data-mv]').forEach((b) => { b.onclick = () => moveTie(Number(b.dataset.i), Number(b.dataset.mv)); });
 
   $('#toBody').innerHTML = s.turnout.map((d) => `<tr class="${d.low_turnout ? 'low' : ''}">
     <td>${esc(d.department)}</td><td class="num">${d.headcount}</td><td class="num">${d.voted}</td><td class="num">${d.turnout_pct ?? '—'}</td>
-    <td>${d.low_turnout ? `<span class="badge warn">⚠ ${t('lowTurnout')}</span>` : ''}</td>
+    <td>${d.low_turnout ? `<span class="badge warn">${ic('warn')}${t('lowTurnout')}</span>` : ''}</td>
     <td>${d.low_turnout && tp.weighting_enabled && tp.exclude_low_turnout
       ? `<button class="btn ${d.excluded ? 'ghost' : 'danger'} sm" data-dept="${esc(d.department)}">${d.excluded ? t('include') : t('exclude')}</button> <span class="small muted">${d.excluded ? t('excluded') : t('included')}</span>` : ''}</td></tr>`).join('');
   $$('#toBody [data-dept]').forEach((b) => { b.onclick = () => toggleInclude(b.dataset.dept); });
@@ -462,8 +481,8 @@ function editTopic(id) {
   const optRow = (o, i) => `<div class="opt-row" data-id="${o.id || ''}"><span class="n">${i + 1}</span>
     <input type="text" class="oTh" value="${esc(o.label)}" placeholder="${t('labelTh')}"><input type="text" class="oEn" value="${esc(o.label_en || '')}" placeholder="${t('labelEn')}">
     <select class="oDept">${deptOpts(o.department)}</select>
-    <span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn ghost icon" data-up>▲</button><button class="btn ghost icon" data-down>▼</button>${locked ? '' : '<button class="btn danger icon" data-del>✕</button>'}</span>
-    <div class="opt-person"><span class="pi" aria-hidden="true">👤</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div></div>`;
+    <span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn ghost icon" data-up aria-label="up">${ic('up')}</button><button class="btn ghost icon" data-down aria-label="down">${ic('down')}</button>${locked ? '' : `<button class="btn danger icon" data-del aria-label="delete">${ic('x')}</button>`}</span>
+    <div class="opt-person"><span class="pi" aria-hidden="true">${ic('user')}</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div></div>`;
   $('#tEdit').innerHTML = `<form class="card grid" id="tForm">
     <div class="row"><h2 style="margin:0">${id ? t('edit') : t('newTopic')}</h2><span class="spacer"></span>
       ${id ? `<button type="button" class="btn ghost sm" id="dupT">${t('duplicate')}</button><button type="button" class="btn danger sm" id="delT" ${tp.status === 'open' ? 'disabled' : ''}>${t('delete')}</button>` : ''}</div>
@@ -474,9 +493,9 @@ function editTopic(id) {
     <fieldset><legend>${t('options')}</legend>
       ${locked ? `<div class="badge warn">${t('optionsLocked')}</div>` : ''}
       <div class="opt-row opt-head small muted"><span></span><span>${t('labelTh')}</span><span>${t('labelEn')}</span><span>${t('linkedDept')}</span><span></span></div>
-      <div class="hint">👤 ${t('personHint')}</div>
+      <div class="hint">${ic('user')} ${t('personHint')}</div>
       <div id="opts" class="grid" style="gap:10px">${tp.options.map(optRow).join('')}</div>
-      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD">🏢 ${t('fillDepts')} (${A.depts.length})</button></div>`}
+      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD">${ic('users')}${t('fillDepts')} (${A.depts.length})</button></div>`}
     </fieldset>
     <fieldset><legend>${t('schedule')}</legend><div class="grid g2">
       <label class="f">${t('openAt')}<input id="fOpen" type="datetime-local" value="${toLocalInput(tp.open_at)}"></label>
@@ -488,7 +507,7 @@ function editTopic(id) {
       <label class="f">${t('minTurnout')}<input id="fMin" type="number" min="0" max="100" step="1" value="${Number(tp.min_turnout_pct)}"></label></div>
       <label class="check"><input type="checkbox" id="fEx" ${tp.exclude_low_turnout ? 'checked' : ''}>${t('excludeLow')}</label>
       <label class="check"><input type="checkbox" id="fUndo" ${tp.allow_undo ? 'checked' : ''}>${t('allowUndo')}</label>
-      <div class="hint">🔒 ${t('allowUndoHint')}</div></fieldset>
+      <div class="hint">${ic('lock')} ${t('allowUndoHint')}</div></fieldset>
     <div class="row"><span class="spacer"></span><button class="btn" id="saveT">${t('save')}</button></div></form>`;
 
   const optsEl = $('#opts');
@@ -544,8 +563,8 @@ const HEAD_RX = {
 async function viewEmployees() {
   const v = $('#view');
   v.innerHTML = `<div class="head"><h1>${t('navEmployees')}</h1><span class="spacer"></span>
-    <button class="btn ghost" id="tpl">⬇ ${t('template')}</button><button class="btn" id="imp">⬆ ${t('importXlsx')}</button></div>
-    ${A.topics.some((x) => x.status === 'open') ? `<div class="card" style="margin-bottom:16px"><span class="badge warn">⚠ ${t('openTopicWarn')}</span></div>` : ''}
+    <button class="btn ghost" id="tpl">${ic('download')}${t('template')}</button><button class="btn" id="imp">${ic('upload')}${t('importXlsx')}</button></div>
+    ${A.topics.some((x) => x.status === 'open') ? `<div class="card" style="margin-bottom:16px"><span class="badge warn">${ic('warn')}${t('openTopicWarn')}</span></div>` : ''}
     <div id="impBox"></div>
     <div class="grid g2" style="margin-top:16px"><div class="card"><h2>${t('departments')}</h2><div class="tablewrap"><table><thead><tr><th>${t('department')}</th><th class="num">${t('people')}</th></tr></thead><tbody id="dBody"></tbody></table></div></div>
     <div class="card"><div class="row"><h2 style="margin:0">${t('current')}</h2><input type="search" id="eSearch" placeholder="${t('search')}" style="max-width:260px;margin-left:auto"></div>
@@ -666,7 +685,7 @@ function viewRules() {
   const tp = topic();
   if (!tp) { v.innerHTML = `<div class="head"><h1>${t('navRules')}</h1></div><div class="card">${t('noTopics')}</div>`; return; }
   const th = rulesText(tp, 'th'); const en = rulesText(tp, 'en');
-  v.innerHTML = `<div class="head"><h1>${t('navRules')}</h1>${topicSelect()}<span class="spacer"></span><button class="btn" id="showRules">🖥 ${t('dm_rules')}</button></div>
+  v.innerHTML = `<div class="head"><h1>${t('navRules')}</h1>${topicSelect()}<span class="spacer"></span><button class="btn" id="showRules">${ic('monitor')}${t('dm_rules')}</button></div>
     <div class="grid g2"><div class="card rules"><h2>🇹🇭 ${esc(th.title)}</h2><ol>${th.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></div>
     <div class="card rules"><h2>🇬🇧 ${esc(en.title)}</h2><ol>${en.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></div></div>`;
   bindTopicSelect(viewRules);
@@ -682,7 +701,7 @@ async function viewQr() {
       <div>${url ? `<img class="qr-img" id="qrImg" alt="QR">` : `<div class="qr-img" style="display:grid;place-items:center;color:var(--muted)">${t('noVoterUrl')}</div>`}</div>
       <div class="grid"><p class="muted">${t('qrHint')}</p>
         <label class="f">${t('voterUrl')}<div class="row" style="flex-wrap:nowrap"><input id="vUrl" type="url" value="${esc(url)}" placeholder="https://kcs-vote.pages.dev"><button class="btn ghost" id="saveUrl">${t('setVoterUrl')}</button></div></label>
-        <div class="row"><button class="btn" id="qPng" ${url ? '' : 'disabled'}>⬇ ${t('savePng')}</button><button class="btn ghost" id="qPdf" ${url ? '' : 'disabled'}>⬇ ${t('posterPdf')}</button><button class="btn ghost" id="qPrint" ${url ? '' : 'disabled'}>🖨 ${t('print')}</button></div>
+        <div class="row"><button class="btn" id="qPng" ${url ? '' : 'disabled'}>${ic('download')}${t('savePng')}</button><button class="btn ghost" id="qPdf" ${url ? '' : 'disabled'}>${ic('download')}${t('posterPdf')}</button><button class="btn ghost" id="qPrint" ${url ? '' : 'disabled'}>${ic('print')}${t('print')}</button></div>
         ${url ? `<a class="mono" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : ''}</div></div>`;
   if (url) $('#qrImg').src = await window.kcs.qr.dataUrl(url);
   const poster = () => ({ url, title: tTitle(topic()) || 'KCS Vote', head: t('posterTitle'), sub: t('posterSub') });
@@ -719,7 +738,7 @@ async function viewSettings() {
   const kaStale = kaAge(ka) > KA_STALE_MS; const beforeStale = A.kaBefore && kaAge(A.kaBefore) > KA_STALE_MS;
   v.innerHTML = `<div class="head"><h1>${t('navSettings')}</h1></div>
     <div class="card grid" style="margin-bottom:16px"><div class="row"><h2 style="margin:0">${t('kaTitle')}</h2><span class="spacer"></span><button class="btn ghost sm" id="kaPing">⟳ ${t('kaPingNow')}</button></div>
-      ${kaStale || beforeStale ? `<div class="err">⚠ ${esc(kaStale ? t('kaStale') : t('kaStaleBefore', fmtDate(A.kaBefore.last_ping) || t('kaNever')))}</div>` : ''}
+      ${kaStale || beforeStale ? `<div class="err">${ic('warn')}${esc(kaStale ? t('kaStale') : t('kaStaleBefore', fmtDate(A.kaBefore.last_ping) || t('kaNever')))}</div>` : ''}
       <div>${t('kaLast')}: <b>${ka && ka.last_ping ? esc(fmtDate(ka.last_ping)) : t('kaNever')}</b>${ka && ka.source ? ` <span class="badge">${esc(ka.source)}</span>` : ''}</div>
       ${A.kaBefore ? `<div class="small muted">${t('kaBeforeLabel')}: ${A.kaBefore.last_ping ? esc(fmtDate(A.kaBefore.last_ping)) + ' (' + esc(A.kaBefore.source || '') + ')' : t('kaNever')}</div>` : ''}
       <div class="hint">${t('kaHint')}</div></div>
@@ -730,7 +749,7 @@ async function viewSettings() {
     <div class="grid g2">
     <div class="card grid"><h2>${t('language')}</h2><div class="row"><button class="btn ${A.lang === 'th' ? '' : 'ghost'}" data-l="th">ภาษาไทย</button><button class="btn ${A.lang === 'en' ? '' : 'ghost'}" data-l="en">English</button></div>
       <h2 style="margin-top:12px">${t('configAt')}</h2><div class="mono">${esc(st.path)}</div><div class="small muted">${esc(st.supabaseUrl)} · ${esc(st.adminEmail)} · v${esc(st.version)}</div>
-      <div class="row"><button class="btn ghost" id="expCfg">⬇ ${t('exportConfig')}</button></div><div class="hint">${t('exportConfigHint')}</div>
+      <div class="row"><button class="btn ghost" id="expCfg">${ic('download')}${t('exportConfig')}</button></div><div class="hint">${t('exportConfigHint')}</div>
       <div class="row"><button class="btn danger" id="rstCfg">${t('resetConfig')}</button></div></div>
     <form class="card grid" id="pwForm"><h2>${t('changePassword')}</h2>
       <label class="f">${t('currentPassword')}<input type="password" id="pOld" required></label>
@@ -768,7 +787,7 @@ function renderUpdate(s) {
   const bar = $('#updBar');
   const show = s && ['ready', 'downloading', 'portable-new'].includes(s.state);
   bar.hidden = !show;
-  bar.innerHTML = show ? `<span>${s.state === 'downloading' ? '⬇' : '🆕'} ${esc(updText(s))}</span>${s.state === 'downloading' ? ''
+  bar.innerHTML = show ? `<span>${ic(s.state === 'downloading' ? 'download' : 'bell')} ${esc(updText(s))}</span>${s.state === 'downloading' ? ''
     : `<button class="btn sm" id="updGo">${s.state === 'ready' ? t('updRestart') : t('updDownload')}</button>`}` : '';
   if ($('#updGo')) $('#updGo').onclick = updAction;
   if (A.view === 'settings' && $('#updState')) $('#updState').textContent = updText(s);
