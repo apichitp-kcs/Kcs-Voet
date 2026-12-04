@@ -526,7 +526,7 @@ function editTopic(id) {
   if ($('#fillD')) $('#fillD').onclick = () => {
     const have = new Set($$('.oDept', optsEl).map((s) => s.value).filter(Boolean));
     A.depts.filter((d) => !have.has(d.department)).forEach((d) => optsEl.insertAdjacentHTML('beforeend', optRow({ label: d.department, department: d.department }, optsEl.children.length)));
-    $$('.opt-row', optsEl).forEach((r) => { if (!$('.oTh', r).value.trim()) r.remove(); });
+    $$('.opt-row', optsEl).forEach((r) => { if (!$$('input', r).some((i) => i.value.trim())) r.remove(); });
     renumber(); bindRows();
   };
   if ($('#dupT')) $('#dupT').onclick = async () => { try { const nid = await rpc('admin_duplicate_topic', { p_topic: id }); await loadTopics(); A.editing = nid; viewTopics(); } catch (e) { fail(e); } };
@@ -536,6 +536,8 @@ function editTopic(id) {
   };
   $('#tForm').onsubmit = async (e) => {
     e.preventDefault();
+    const noTh = $$('.opt-row', optsEl).find((r) => !$('.oTh', r).value.trim() && $$('input', r).some((i) => i.value.trim()));
+    if (noTh) { toast(t('needLabelTh'), 'err'); $('.oTh', noTh).focus(); return; }
     const iso = (v) => (v ? new Date(v).toISOString() : null);
     const payload = {
       id: id || undefined, title: $('#fTitle').value, title_en: $('#fTitleEn').value, description: $('#fDesc').value, description_en: $('#fDescEn').value,

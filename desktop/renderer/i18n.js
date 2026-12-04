@@ -47,7 +47,7 @@ export const STR = {
     minTurnout: 'อัตรามาโหวตขั้นต่ำ (%)', minDeptVoters: 'ผู้มาโหวตขั้นต่ำต่อแผนก (เพื่อได้ครบ 1 คะแนน)', minDeptHint: 'แผนกที่มีผู้มาโหวตน้อยกว่าจำนวนนี้ จะได้คะแนนไม่เต็ม 1 คะแนน เช่น ตั้ง 3: มา 1 คนได้ 1/3 คะแนน, มา 2 คนได้ 2/3 คะแนน ตั้ง 1 = ปิดข้อนี้', excludeLow: 'ไม่นับแผนกที่มาโหวตน้อย',
     allowUndo: 'อนุญาตให้ผู้ดูแลยกเลิกการโหวตรายคนได้',
     allowUndoHint: 'ต้องเก็บลิงก์ระหว่างรายชื่อกับบัตรโหวตไว้ในฐานข้อมูล (ไม่มี RPC ใดเปิดเผย) ปิดเพื่อความลับสูงสุด — การปิดจะลบลิงก์เดิมถาวร',
-    optionsLocked: 'มีการโหวตแล้ว: เพิ่ม/ลบตัวเลือกไม่ได้ (แก้ชื่อได้)', saved: 'บันทึกแล้ว', votesCount: 'โหวต',
+    optionsLocked: 'มีการโหวตแล้ว: เพิ่ม/ลบตัวเลือกไม่ได้ (แก้ชื่อได้)', saved: 'บันทึกแล้ว', needLabelTh: 'ตัวเลือกที่กรอกข้อมูลไว้ต้องมี "ชื่อ (ไทย)" — ยังไม่ได้บันทึก',votesCount: 'โหวต',
     confirmDelete: 'ลบหัวข้อนี้และการโหวตทั้งหมด?',
     // employees
     importXlsx: 'นำเข้าจาก Excel (.xlsx)', template: 'ดาวน์โหลดแม่แบบ', preview: 'ตัวอย่างข้อมูล',
@@ -129,7 +129,7 @@ export const STR = {
     minTurnout: 'Minimum turnout (%)', minDeptVoters: 'Voters needed per department for a full point', minDeptHint: 'A department with fewer voters than this gets less than a full point. Set to 3: 1 voter = 1/3 point, 2 voters = 2/3. Set 1 to turn this off.', excludeLow: 'Exclude low-turnout departments',
     allowUndo: 'Allow admin to undo one person’s vote',
     allowUndoHint: 'Requires keeping a name↔ballot link in the database (never exposed by any RPC). Turn off for maximum secrecy — turning off erases existing links permanently.',
-    optionsLocked: 'Votes exist: options cannot be added/removed (labels can change)', saved: 'Saved', votesCount: 'votes',
+    optionsLocked: 'Votes exist: options cannot be added/removed (labels can change)', saved: 'Saved', needLabelTh: 'Every filled-in option needs a "Label (Thai)" — not saved',votesCount: 'votes',
     confirmDelete: 'Delete this topic and all its votes?',
     importXlsx: 'Import from Excel (.xlsx)', template: 'Download template', preview: 'Preview',
     colMap: 'Column mapping', empCode: 'Employee code', firstName: 'First name', lastName: 'Last name', fullName: 'Full name (combined)',
