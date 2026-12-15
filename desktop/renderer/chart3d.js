@@ -44,6 +44,8 @@ export function wrap2(text, maxChars = 14) {
   const s = String(text || '');
   if (s.length <= maxChars) return [s];
   const sp = s.lastIndexOf(' ', maxChars + 2);
+  // Short number prefixes such as "01. " stay whole on the first line when the name fits below.
+  if (sp > 0 && sp < 4 && s.length - sp - 1 <= maxChars + 2) return [s.slice(0, sp).trim(), s.slice(sp + 1).trim()];
   const cut = sp > 3 ? sp : maxChars;
   const rest = s.slice(cut).trim();
   return [s.slice(0, cut).trim(), rest.length > maxChars + 2 ? rest.slice(0, maxChars) + '…' : rest];

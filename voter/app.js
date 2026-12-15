@@ -1,6 +1,6 @@
 /* KCS Vote — voter page (no build step, no framework).
  * Talks to Supabase PostgREST RPCs with the public anon key only:
- *   get_open_topics(), voter_names(topic), submit_vote(topic, employee, option, request)
+ *   get_open_topics(), voter_names(topic), submit_ballot(topic, employee, selections, request)
  * Add ?demo=1 to the URL to try the UI with fake data (no network).
  */
 (function () {
@@ -19,22 +19,22 @@
       closesAt: 'ปิดรับโหวตเวลา',
       step1: 'ขั้นที่ 1/3 · เลือกชื่อของคุณ',
       searchPh: 'พิมพ์ชื่อหรือนามสกุล…',
-      allDepts: 'ทุกแผนก',
+      allDepts: 'ทุกกลุ่ม',
       voted: 'โหวตแล้ว',
-      noMatch: 'ไม่พบชื่อ ลองพิมพ์ใหม่หรือเลือกแผนกอื่น',
+      noMatch: 'ไม่พบชื่อ ลองพิมพ์ใหม่หรือเลือกกลุ่มอื่น',
       countNames: (n) => `${n} รายชื่อ`,
       youAre: 'คุณคือ',
-      department: 'แผนก',
+      department: 'กลุ่ม',
       isThisYou: 'ใช่คุณหรือไม่?',
       yesMe: 'ใช่ ฉันเอง',
       notMe: 'ไม่ใช่ฉัน',
-      step2: 'ขั้นที่ 2/3 · เลือก 1 ตัวเลือก',
-      yourDept: 'แผนกของคุณ',
+      step2: 'ขั้นที่ 2/3 · เลือกคำตอบ',
       next: 'ถัดไป',
       back: 'ย้อนกลับ',
       step3: 'ขั้นที่ 3/3 · ยืนยันการโหวต',
       reviewName: 'ผู้โหวต',
-      reviewChoice: 'ตัวเลือกของคุณ',
+      generalVoter: 'ผู้โหวตทั่วไป',
+      reviewChoice: 'คำตอบของคุณ',
       reviewNote: 'เมื่อยืนยันแล้วจะแก้ไขไม่ได้ และการโหวตเป็นความลับ',
       confirm: 'ยืนยันการโหวต',
       sending: 'กำลังส่ง…',
@@ -42,6 +42,17 @@
       thanksSub: 'ระบบบันทึกการโหวตของคุณเรียบร้อยแล้ว ผลจะประกาศบนจอหลัก',
       again: 'กลับหน้าแรก (สำหรับผู้โหวตคนถัดไป)',
       anonymity: 'การโหวตเป็นความลับ — ระบบไม่บันทึกว่าใครเลือกอะไร',
+      general: 'ทั่วไป',
+      categoryOf: (a, b) => `หมวด ${a} จาก ${b}`,
+      pickUpTo: (n) => `เลือกได้ไม่เกิน ${n} ตัวเลือก`,
+      rankUpTo: (n) => `จัดอันดับได้ไม่เกิน ${n} อันดับ (คลิกเพื่อเรียงลำดับ)`,
+      starsHint: (n) => `ให้คะแนน 1–${n} ดาวต่อตัวเลือก (อย่างน้อย 1 ตัวเลือก)`,
+      yesNoHint: 'เลือกเห็นด้วย ไม่เห็นด้วย หรืองดออกเสียง',
+      yourGroupTag: 'กลุ่มของคุณ',
+      blockedSelf: 'ไม่สามารถเลือกกลุ่มของคุณเองได้',
+      points: (n) => `${n} คะแนน`,
+      stars: (n) => `${n} ดาว`,
+      notRated: 'ยังไม่ให้คะแนน',
       errors: {
         ALREADY_VOTED: 'ชื่อนี้โหวตไปแล้ว หากไม่ใช่คุณ โปรดแจ้งผู้ดูแลระบบ',
         TOPIC_CLOSED: 'หัวข้อนี้ปิดรับโหวตแล้ว',
@@ -50,6 +61,8 @@
         TOPIC_NOT_FOUND: 'ไม่พบหัวข้อนี้',
         UNKNOWN_VOTER: 'ไม่พบรายชื่อนี้ในระบบ',
         BAD_OPTION: 'ตัวเลือกไม่ถูกต้อง โปรดเลือกใหม่',
+        BAD_BALLOT: 'คำตอบยังไม่ครบหรือไม่ถูกต้อง โปรดตรวจสอบอีกครั้ง',
+        SELF_VOTE_BLOCKED: 'หัวข้อนี้ไม่อนุญาตให้เลือกกลุ่มของคุณเอง',
         BAD_REQUEST: 'ข้อมูลไม่ครบ โปรดลองใหม่',
         RATE_LIMITED: 'มีการส่งข้อมูลถี่เกินไป โปรดรอสักครู่แล้วลองใหม่',
         NETWORK: 'เชื่อมต่อไม่ได้ โปรดตรวจสอบอินเทอร์เน็ตแล้วลองใหม่',
@@ -68,22 +81,22 @@
       closesAt: 'Closes at',
       step1: 'Step 1/3 · Find your name',
       searchPh: 'Type first or last name…',
-      allDepts: 'All departments',
+      allDepts: 'All groups',
       voted: 'Voted',
-      noMatch: 'No match. Try another spelling or department.',
+      noMatch: 'No match. Try another spelling or group.',
       countNames: (n) => `${n} names`,
       youAre: 'You are',
-      department: 'Department',
+      department: 'Group',
       isThisYou: 'Is this you?',
       yesMe: 'Yes, that’s me',
       notMe: 'Not me',
-      step2: 'Step 2/3 · Pick ONE option',
-      yourDept: 'Your department',
+      step2: 'Step 2/3 · Make your choice',
       next: 'Next',
       back: 'Back',
       step3: 'Step 3/3 · Confirm your vote',
       reviewName: 'Voter',
-      reviewChoice: 'Your choice',
+      generalVoter: 'General voter',
+      reviewChoice: 'Your choices',
       reviewNote: 'Votes cannot be changed after confirming. Your vote is secret.',
       confirm: 'Confirm vote',
       sending: 'Sending…',
@@ -91,6 +104,17 @@
       thanksSub: 'Your vote has been recorded. Results will be announced on the main screen.',
       again: 'Back to start (for the next voter)',
       anonymity: 'Secret ballot — the system never stores who chose what.',
+      general: 'General',
+      categoryOf: (a, b) => `Category ${a} of ${b}`,
+      pickUpTo: (n) => `Pick up to ${n} options`,
+      rankUpTo: (n) => `Rank up to ${n} options (click to set order)`,
+      starsHint: (n) => `Rate each option from 1 to ${n} stars (at least one option)`,
+      yesNoHint: 'Choose yes, no, or abstain',
+      yourGroupTag: 'Your group',
+      blockedSelf: 'You cannot choose your own group',
+      points: (n) => `${n} points`,
+      stars: (n) => `${n} stars`,
+      notRated: 'Not rated',
       errors: {
         ALREADY_VOTED: 'This name has already voted. If it was not you, please tell the administrator.',
         TOPIC_CLOSED: 'Voting for this topic is closed.',
@@ -99,6 +123,8 @@
         TOPIC_NOT_FOUND: 'Topic not found.',
         UNKNOWN_VOTER: 'This name is not in the list.',
         BAD_OPTION: 'Invalid option, please choose again.',
+        BAD_BALLOT: 'Your answers are incomplete or invalid. Please check again.',
+        SELF_VOTE_BLOCKED: 'This topic does not allow voting for your own group.',
         BAD_REQUEST: 'Missing data, please try again.',
         RATE_LIMITED: 'Too many requests. Please wait a moment and try again.',
         NETWORK: 'Cannot connect. Check your internet connection and try again.',
@@ -112,8 +138,8 @@
   const DEMO = params.get('demo') === '1';
   const S = {
     lang: (params.get('lang') || localStorage.getItem('kcs-lang') || 'th') === 'en' ? 'en' : 'th',
-    step: 'loading', topics: [], topic: null, voters: [], me: null, option: null,
-    query: '', dept: '', requestId: null, error: null, busy: false,
+    step: 'loading', topics: [], topic: null, voters: [], me: null,
+    answers: {}, catIndex: 0, query: '', dept: '', requestId: null, error: null, busy: false,
   };
   const t = (k) => T[S.lang][k];
   const app = document.getElementById('app');
@@ -122,12 +148,11 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
     : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
-  // Thai-friendly search: ignore case, spaces, tone marks and other combining vowels/diacritics.
   const norm = (s) => String(s || '').normalize('NFC').toLowerCase()
     .replace(/[ัิ-ฺ็-๎̀-ͯ]/g, '').replace(/\s+/g, '');
   const fullName = (v) => `${v.first_name} ${v.last_name || ''}`.trim();
   const label = (o) => (S.lang === 'en' && o.label_en) || o.label;
-  // who is behind a choice: name + position (both optional, set by the admin)
+  const subtitle = (o) => (S.lang === 'en' && o.subtitle_en) || o.subtitle || '';
   const personHtml = (o) => (o.person_name || o.person_title
     ? `<span class="opt-person">${o.person_name ? `<span class="pn">${esc(o.person_name)}</span>` : ''}${o.person_title ? `<span class="pt">${esc(o.person_title)}</span>` : ''}</span>`
     : '');
@@ -135,6 +160,59 @@
   const desc = (tp) => (S.lang === 'en' && tp.description_en) || tp.description || '';
   const fmtTime = (iso) => new Date(iso).toLocaleString(S.lang === 'th' ? 'th-TH' : 'en-GB',
     { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  const typeOf = () => (S.topic && S.topic.ballot_type) || 'single';
+  const configOf = () => (S.topic && S.topic.ballot_config) || {};
+  const maxChoices = () => Math.max(1, Number(configOf().max_choices) || 3);
+  const rankPoints = () => (Array.isArray(configOf().rank_points) && configOf().rank_points.length ? configOf().rank_points : [3, 2, 1]);
+  const maxStars = () => Math.max(1, Number(configOf().max_stars) || 5);
+  const catKey = (c) => (c == null || c === '' ? '__default__' : c);
+  const categories = () => {
+    const seen = new Set();
+    const out = [];
+    (S.topic?.options || []).forEach((o) => {
+      const key = catKey(o.category);
+      if (!seen.has(key)) { seen.add(key); out.push({ key, name: o.category || '' }); }
+    });
+    return out.length ? out : [{ key: '__default__', name: '' }];
+  };
+  const optionsOf = (key) => (S.topic?.options || []).filter((o) => catKey(o.category) === key);
+  const catLabel = (name) => name || t('general');
+  const currentCat = () => categories()[Math.min(S.catIndex, categories().length - 1)];
+  const optionById = (id) => (S.topic?.options || []).find((o) => o.id === id);
+
+  function resetAnswers() {
+    S.answers = {}; S.catIndex = 0;
+    categories().forEach((c) => {
+      const type = typeOf();
+      S.answers[c.key] = type === 'multi' || type === 'ranked' ? [] : type === 'stars' ? {} : null;
+    });
+  }
+  function validCategory(key) {
+    const a = S.answers[key]; const type = typeOf();
+    if (type === 'multi') return Array.isArray(a) && a.length >= 1 && a.length <= maxChoices();
+    if (type === 'ranked') return Array.isArray(a) && a.length >= 1 && a.length <= rankPoints().length;
+    if (type === 'stars') return a && Object.values(a).length >= 1;
+    return !!a;
+  }
+  function allValid() { return categories().every((c) => validCategory(c.key)); }
+
+  function buildSelections() {
+    const type = typeOf(); const out = [];
+    categories().forEach((c) => {
+      const a = S.answers[c.key];
+      if (type === 'single' || type === 'yes_no') {
+        if (a) out.push({ option_id: a, value: 1 });
+      } else if (type === 'multi') {
+        (a || []).forEach((id) => out.push({ option_id: id, value: 1 }));
+      } else if (type === 'ranked') {
+        (a || []).forEach((id, i) => out.push({ option_id: id, value: rankPoints()[i] || 1 }));
+      } else {
+        Object.entries(a || {}).forEach(([option_id, value]) => out.push({ option_id, value }));
+      }
+    });
+    return out;
+  }
 
   // ------------------------------------------------------------------ API
   class ApiError extends Error { constructor(code) { super(code); this.code = code; } }
@@ -144,7 +222,7 @@
     if (DEMO) return demoRpc(fn, args);
     if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || cfg.SUPABASE_URL.includes('YOUR-PROJECT')) throw new ApiError('CONFIG');
     const headers = { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_ANON_KEY };
-    if (cfg.SUPABASE_ANON_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + cfg.SUPABASE_ANON_KEY; // legacy JWT anon key
+    if (cfg.SUPABASE_ANON_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + cfg.SUPABASE_ANON_KEY;
     let res;
     try {
       res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args || {}), cache: 'no-store' });
@@ -157,14 +235,17 @@
     return body;
   }
 
-  /** Submit with automatic retry on network failure. The same request id makes
-   *  retries idempotent (the server answers {ok:true, duplicate:true}). */
   async function submitWithRetry() {
-    const args = { p_topic: S.topic.id, p_employee: S.me.id, p_option: S.option.id, p_request: S.requestId };
+    const args = {
+      p_topic: S.topic.id,
+      p_employee: S.me ? S.me.id : null,
+      p_selections: buildSelections(),
+      p_request: S.requestId,
+    };
     let last;
     for (let i = 0; i < 4; i++) {
       try {
-        const r = await rpc('submit_vote', args);
+        const r = await rpc('submit_ballot', args);
         if (r && r.ok) return r;
         throw new ApiError((r && r.code) || 'UNKNOWN');
       } catch (e) {
@@ -191,8 +272,13 @@
 
   async function pickTopic(id) {
     S.topic = S.topics.find((x) => x.id === id);
-    S.me = null; S.option = null; S.query = ''; S.dept = '';
-    if (S.topic.state !== 'open') { S.step = 'topics'; return; }
+    S.me = null; S.query = ''; S.dept = ''; S.error = null;
+    if (!S.topic || S.topic.state !== 'open') { S.step = 'topics'; return; }
+    resetAnswers();
+    if (S.topic.voter_mode === 'open') {
+      S.step = 'choose';
+      return;
+    }
     await loadNames();
     S.step = 'names';
   }
@@ -217,15 +303,89 @@
     </div><p class="step">${text}</p>`;
   }
 
-  function render() {
-    document.documentElement.lang = S.lang;
-    document.getElementById('lang').textContent = S.lang === 'th' ? 'EN' : 'ไทย';
-    document.getElementById('foot').textContent = `🔒 ${t('anonymity')}`;
-    const v = views[S.step] || views.loading;
-    app.innerHTML = v();
-    app.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', onAction));
-    if (S.step === 'names') bindNames();
-    window.scrollTo({ top: 0 });
+  function optionBody(o) {
+    const sub = subtitle(o);
+    return `${o.image_url ? `<img class="opt-img" src="${esc(o.image_url)}" alt="" loading="lazy">` : ''}
+      ${o.number ? `<span class="opt-number">${esc(o.number)}</span>` : ''}
+      <span class="opt-label">${esc(label(o))}</span>
+      ${sub ? `<span class="opt-sub">${esc(sub)}</span>` : ''}
+      ${personHtml(o)}`;
+  }
+
+  function selfInfo(o) {
+    if (!S.me || !o.group_name) return { self: false, blocked: false };
+    const self = o.group_name === S.me.department;
+    return { self, blocked: self && !!S.topic.block_self_group };
+  }
+
+  function renderOptions() {
+    const cat = currentCat(); const key = cat.key; const opts = optionsOf(key); const type = typeOf(); const ans = S.answers[key];
+    if (type === 'stars') {
+      const max = maxStars();
+      return `<div class="hint-line">${t('starsHint')(max)}</div><div class="option-list">${opts.map((o) => {
+        const si = selfInfo(o); const val = (ans && ans[o.id]) || 0;
+        return `<div class="option star-option ${si.blocked ? 'blocked' : ''}">
+          <div class="star-opt-head">${optionBody(o)}${si.self ? `<span class="tag">${t('yourGroupTag')}</span>` : ''}${si.blocked ? `<span class="tag warn-tag">${t('blockedSelf')}</span>` : ''}</div>
+          <div class="stars" role="group" aria-label="${esc(label(o))}">
+            ${Array.from({ length: max }, (_, i) => i + 1).map((v) => `<button type="button" class="star ${v <= val ? 'on' : ''}" data-act="star" data-id="${o.id}" data-v="${v}" ${si.blocked ? 'disabled' : ''} aria-label="${t('stars')(v)}">★</button>`).join('')}
+            <span class="star-val">${val ? t('stars')(val) : t('notRated')}</span>
+          </div>
+        </div>`;
+      }).join('')}</div>`;
+    }
+    if (type === 'ranked') {
+      const max = rankPoints().length;
+      return `<div class="hint-line">${t('rankUpTo')(max)}</div><div class="options">${opts.map((o) => {
+        const idx = ans.indexOf(o.id); const on = idx >= 0; const si = selfInfo(o);
+        const full = ans.length >= max && !on;
+        return `<button type="button" class="option ${on ? 'selected' : ''} ${si.blocked ? 'blocked' : ''}" data-act="rank" data-id="${o.id}" ${si.blocked || full ? 'disabled' : ''} aria-pressed="${on}">
+          ${on ? `<span class="rank-badge">${idx + 1}<small>${t('points')(rankPoints()[idx] || 0)}</small></span>` : ''}
+          ${optionBody(o)}
+          ${si.self ? `<span class="tag">${t('yourGroupTag')}</span>` : ''}
+          ${si.blocked ? `<span class="tag warn-tag">${t('blockedSelf')}</span>` : ''}
+          <span class="check" aria-hidden="true">✓</span>
+        </button>`;
+      }).join('')}</div>`;
+    }
+    const multi = type === 'multi';
+    const selected = multi ? (ans || []) : (ans ? [ans] : []);
+    const full = multi && selected.length >= maxChoices();
+    return `${multi ? `<div class="hint-line">${t('pickUpTo')(maxChoices())}</div>` : type === 'yes_no' ? `<div class="hint-line">${t('yesNoHint')}</div>` : ''}
+      <div class="options">${opts.map((o) => {
+        const on = selected.includes(o.id); const si = selfInfo(o);
+        const disabled = si.blocked || (full && !on);
+        return `<button type="button" class="option ${on ? 'selected' : ''} ${si.blocked ? 'blocked' : ''}" data-act="${multi ? 'multi' : 'pick'}" data-id="${o.id}" ${disabled ? 'disabled' : ''} aria-pressed="${on}">
+          ${optionBody(o)}
+          ${si.self ? `<span class="tag">${t('yourGroupTag')}</span>` : ''}
+          ${si.blocked ? `<span class="tag warn-tag">${t('blockedSelf')}</span>` : ''}
+          <span class="check" aria-hidden="true">✓</span>
+        </button>`;
+      }).join('')}</div>`;
+  }
+
+  function reviewHtml() {
+    return categories().map((c) => {
+      const opts = optionsOf(c.key); const type = typeOf(); const a = S.answers[c.key];
+      let rows = '';
+      if (type === 'single' || type === 'yes_no') {
+        const o = optionById(a);
+        rows = o ? `<div class="choice">${esc(label(o))}${o.number ? ` <small class="muted">${esc(o.number)}</small>` : ''}</div>` : `<div class="muted">—</div>`;
+      } else if (type === 'multi') {
+        rows = (a || []).map((id) => optionById(id)).filter(Boolean)
+          .map((o) => `<div class="choice small-choice">✓ ${esc(label(o))}</div>`).join('') || `<div class="muted">—</div>`;
+      } else if (type === 'ranked') {
+        rows = (a || []).map((id, i) => {
+          const o = optionById(id);
+          return o ? `<div class="choice small-choice"><b>${i + 1}</b> ${esc(label(o))} <span class="muted">· ${t('points')(rankPoints()[i] || 0)}</span></div>` : '';
+        }).join('') || `<div class="muted">—</div>`;
+      } else {
+        rows = Object.entries(a || {}).map(([id, v]) => {
+          const o = optionById(id);
+          return o ? `<div class="choice small-choice">${esc(label(o))} <span class="muted">· ${t('stars')(v)}</span></div>` : '';
+        }).join('') || `<div class="muted">—</div>`;
+      }
+      return `<div class="review-cat"><p class="muted small">${esc(catLabel(c.name))}</p>${rows}</div>`;
+    }).join('');
   }
 
   const views = {
@@ -269,22 +429,25 @@
           <button class="btn primary" data-act="isme">${t('yesMe')}</button>
         </div>
       </div>`,
-    choose: () => `${stepHeader(t('step2'))}
-      <div class="options">${S.topic.options.map((o) => `
-        <button class="option ${S.option && S.option.id === o.id ? 'selected' : ''}" data-act="option" data-id="${o.id}" aria-pressed="${S.option && S.option.id === o.id}">
-          <span class="opt-label">${esc(label(o))}</span>
-          ${personHtml(o)}
-          ${o.department && o.department === S.me.department ? `<span class="tag">${t('yourDept')}</span>` : ''}
-          <span class="check" aria-hidden="true">✓</span>
-        </button>`).join('')}</div>
-      <div class="sticky-actions">
-        <button class="btn ghost" data-act="toMe">${t('back')}</button>
-        <button class="btn primary" data-act="review" ${S.option ? '' : 'disabled'}>${t('next')}</button>
-      </div>`,
+    choose: () => {
+      const cats = categories(); const cat = currentCat(); const key = cat.key;
+      const isLast = S.catIndex >= cats.length - 1;
+      const backAct = S.catIndex > 0 ? 'prevCat' : (S.me ? 'toMe' : 'topics');
+      const nextAct = isLast ? 'review' : 'nextCat';
+      return `${stepHeader(t('step2'))}
+        ${cats.length > 1 ? `<div class="cat-bar"><span class="pill">${esc(t('categoryOf')(S.catIndex + 1, cats.length))}</span><strong>${esc(catLabel(cat.name))}</strong></div>` : ''}
+        ${renderOptions()}
+        <div class="sticky-actions">
+          <button class="btn ghost" data-act="${backAct}">${t('back')}</button>
+          <button class="btn primary" data-act="${nextAct}" ${validCategory(key) ? '' : 'disabled'}>${t('next')}</button>
+        </div>`;
+    },
     review: () => `${stepHeader(t('step3'))}
       <div class="card review">
-        <p class="muted">${t('reviewName')}</p><p class="strong">${esc(fullName(S.me))} · ${esc(S.me.department)}</p>
-        <p class="muted">${t('reviewChoice')}</p><p class="choice">${esc(label(S.option))}</p>${personHtml(S.option)}
+        <p class="muted">${t('reviewName')}</p>
+        <p class="strong">${S.me ? `${esc(fullName(S.me))} · ${esc(S.me.department)}` : esc(t('generalVoter'))}</p>
+        <p class="muted">${t('reviewChoice')}</p>
+        ${reviewHtml()}
         <p class="note">${t('reviewNote')}</p>
         ${S.error ? `<p class="err" role="alert">${esc(T[S.lang].errors[S.error] || T[S.lang].errors.UNKNOWN)}</p>` : ''}
         <div class="row">
@@ -297,6 +460,18 @@
         <h2>${t('thanks')}</h2><p class="muted">${t('thanksSub')}</p>
         <button class="btn ghost" data-act="restart">${t('again')}</button></div>`,
   };
+
+  function render(preserveScroll = false) {
+    document.documentElement.lang = S.lang;
+    document.getElementById('lang').textContent = S.lang === 'th' ? 'EN' : 'ไทย';
+    document.getElementById('foot').textContent = `🔒 ${t('anonymity')}`;
+    const y = window.scrollY;
+    const v = views[S.step] || views.loading;
+    app.innerHTML = v();
+    app.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', onAction));
+    if (S.step === 'names') bindNames();
+    if (preserveScroll) window.scrollTo({ top: y }); else window.scrollTo({ top: 0 });
+  }
 
   function bindNames() {
     const q = document.getElementById('q');
@@ -320,7 +495,7 @@
       const b = ev.target.closest('button.name');
       if (!b || b.disabled) return;
       S.me = S.voters.find((v) => v.id === b.dataset.id);
-      S.option = null; S.error = null;
+      S.error = null;
       S.step = 'me'; render();
     });
     draw();
@@ -328,6 +503,7 @@
 
   async function onAction(ev) {
     const el = ev.currentTarget;
+    const key = currentCat().key;
     switch (el.dataset.act) {
       case 'reload': S.error = null; S.topic = null; return loadTopics();
       case 'topics': S.step = 'topics'; return render();
@@ -335,21 +511,49 @@
         try { await pickTopic(el.dataset.id); } catch (e) { fail(e); }
         return render();
       case 'notme': S.me = null; S.step = 'names'; return render();
-      case 'isme': S.step = 'choose'; return render();
+      case 'isme': resetAnswers(); S.step = 'choose'; return render();
       case 'toMe': S.step = 'me'; return render();
+      case 'pick':
+        S.answers[key] = el.dataset.id;
+        return render(true);
+      case 'multi': {
+        const arr = Array.isArray(S.answers[key]) ? S.answers[key].slice() : [];
+        const i = arr.indexOf(el.dataset.id);
+        if (i >= 0) arr.splice(i, 1);
+        else if (arr.length < maxChoices()) arr.push(el.dataset.id);
+        S.answers[key] = arr;
+        return render(true);
+      }
+      case 'rank': {
+        const arr = Array.isArray(S.answers[key]) ? S.answers[key].slice() : [];
+        const i = arr.indexOf(el.dataset.id);
+        if (i >= 0) arr.splice(i, 1);
+        else if (arr.length < rankPoints().length) arr.push(el.dataset.id);
+        S.answers[key] = arr;
+        return render(true);
+      }
+      case 'star': {
+        const obj = { ...(S.answers[key] || {}) };
+        const v = Number(el.dataset.v);
+        if (obj[el.dataset.id] === v) delete obj[el.dataset.id];
+        else obj[el.dataset.id] = v;
+        S.answers[key] = obj;
+        return render(true);
+      }
+      case 'nextCat':
+        if (!validCategory(key)) return;
+        S.catIndex = Math.min(S.catIndex + 1, categories().length - 1);
+        return render();
+      case 'prevCat':
+        S.catIndex = Math.max(S.catIndex - 1, 0);
+        return render();
       case 'toChoose':
         S.step = S.error === 'ALREADY_VOTED' ? 'names' : 'choose'; S.error = null;
         if (S.step === 'names') { S.me = null; try { await loadNames(); } catch (e) { fail(e); } }
         return render();
-      case 'option':
-        S.option = S.topic.options.find((o) => o.id === el.dataset.id);
-        app.querySelectorAll('.option').forEach((b) => {
-          const on = b.dataset.id === S.option.id;
-          b.classList.toggle('selected', on); b.setAttribute('aria-pressed', on);
-        });
-        app.querySelector('[data-act="review"]').disabled = false;
-        return;
-      case 'review': S.requestId = uuid(); S.error = null; S.step = 'review'; return render();
+      case 'review':
+        if (!allValid()) return;
+        S.requestId = uuid(); S.error = null; S.step = 'review'; return render();
       case 'submit':
         S.busy = true; S.error = null; render();
         try {
@@ -361,7 +565,7 @@
         }
         S.busy = false; return render();
       case 'restart':
-        S.me = null; S.option = null; S.query = ''; S.dept = ''; S.error = null;
+        S.me = null; S.answers = {}; S.query = ''; S.dept = ''; S.error = null;
         return loadTopics();
     }
   }
@@ -372,9 +576,8 @@
     render();
   });
 
-  // Keep "voted" flags fresh while someone is browsing the name list.
   setInterval(async () => {
-    if (S.step !== 'names' || document.hidden) return;
+    if (S.step !== 'names' || document.hidden || S.topic?.voter_mode === 'open') return;
     try {
       const fresh = await rpc('voter_names', { p_topic: S.topic.id });
       if (!fresh.length) return loadTopics();
@@ -397,21 +600,28 @@
       id: 'demo-' + i, first_name: firsts[i % firsts.length], last_name: lasts[(i * 7) % lasts.length] + (i > 20 ? ' ' + i : ''),
       department: depts[i % depts.length], voted: i % 9 === 0,
     }));
-    const topic = { id: 'demo-topic', title: 'รางวัลแผนกยอดเยี่ยมประจำปี 2569', title_en: 'Best Department Award 2026',
+    const topic = {
+      id: 'demo-topic', title: 'รางวัลแผนกยอดเยี่ยมประจำปี 2569', title_en: 'Best Department Award 2026',
       description: 'เลือกแผนกที่คุณคิดว่าทำผลงานได้ดีที่สุดในปีนี้', description_en: 'Choose the department that performed best this year',
       state: 'open', open_at: null, close_at: new Date(Date.now() + 3 * 3600e3).toISOString(),
-      options: depts.map((d, i) => ({ id: 'opt-' + i, label: d, label_en: null, department: d,
-        person_name: i % 4 === 3 ? null : firsts[i % firsts.length] + ' ' + lasts[i % lasts.length], person_title: i % 4 === 2 ? null : 'ผู้จัดการแผนก' + d })) };
+      ballot_type: 'single', ballot_config: {}, scoring_mode: 'group_weighted', block_self_group: false, voter_mode: 'roster',
+      options: depts.map((d, i) => ({
+        id: 'opt-' + i, label: d, label_en: null, group_name: d, category: null,
+        number: String(i + 1).padStart(2, '0'), subtitle: null, image_url: null,
+        person_name: i % 4 === 3 ? null : firsts[i % firsts.length] + ' ' + lasts[i % lasts.length],
+        person_title: i % 4 === 2 ? null : 'ผู้จัดการแผนก' + d,
+      })),
+    };
     return { voters, topic };
   })();
   async function demoRpc(fn, args) {
     await new Promise((ok) => setTimeout(ok, 250));
     if (fn === 'get_open_topics') return [demo.topic];
     if (fn === 'voter_names') return demo.voters.map((v) => ({ ...v }));
-    if (fn === 'submit_vote') {
+    if (fn === 'submit_ballot') {
       const v = demo.voters.find((x) => x.id === args.p_employee);
-      if (v.voted) return { ok: false, code: 'ALREADY_VOTED' };
-      v.voted = true; return { ok: true };
+      if (v && v.voted) return { ok: false, code: 'ALREADY_VOTED' };
+      if (v) v.voted = true; return { ok: true };
     }
     throw new ApiError('UNKNOWN');
   }

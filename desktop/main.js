@@ -203,30 +203,52 @@ function styleHeader(row) {
   row.height = 22;
 }
 
+const sheetName = (s) => String(s || 'Sheet').replace(/[\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'Sheet';
 async function writeResultsXlsx(file, d) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'KCS Vote'; wb.created = new Date();
   const logo = wb.addImage({ filename: path.join(APP_ROOT, 'renderer', 'assets', 'kcs-logo-transparent.png'), extension: 'png' });
+  const cats = d.categories && d.categories.length ? d.categories : [{ label: '', scores: d.scores || [] }];
+  const used = new Set();
+  const uniqueSheet = (base) => {
+    let n = sheetName(base); let i = 2;
+    while (used.has(n.toLowerCase())) n = sheetName(`${String(base).slice(0, 27)} ${i++}`);
+    used.add(n.toLowerCase()); return n;
+  };
+  const imageHeader = d.lang === 'th' ? 'รูปภาพ (URL)' : 'Image (URL)';
+  cats.forEach((cat) => {
+    const ws = wb.addWorksheet(uniqueSheet(cat.label ? `${d.labels.ranking} - ${cat.label}` : d.labels.ranking), { views: [{ showGridLines: false }] });
+    ws.addImage(logo, { tl: { col: 0, row: 0 }, ext: { width: 220, height: 91 } });
+    ws.getCell('C2').value = d.title + (cat.label ? ` · ${cat.label}` : '');
+    ws.getCell('C2').font = { size: 16, bold: true, color: { argb: BLUE } };
+    ws.getCell('C3').value = `${d.labels.exported}: ${d.exportedAt}`;
+    const votedText = d.eligible == null ? `${d.labels.voted}: ${d.voted}` : `${d.labels.voted}: ${d.voted} / ${d.eligible}`;
+    ws.getCell('C4').value = `${votedText}  ·  ${d.labels.method}: ${d.method}`;
+    ws.getRow(7).values = [...d.labels.rankCols, imageHeader];
+    styleHeader(ws.getRow(7));
+    (cat.scores || []).forEach((s) => {
+      const imgCell = s.image_url ? { text: s.image_url, hyperlink: s.image_url } : '';
+      ws.addRow([s.rank, s.number || '', s.person ? `${s.label} — ${s.person}` : s.label, s.subtitle || '',
+        s.group_name || '', Number(s.score), s.pct == null ? '' : Number(s.pct) / 100,
+        Number(s.raw_points ?? s.raw_votes ?? 0), Number(s.raw_votes ?? 0), s.avg == null ? '' : Number(s.avg),
+        s.is_tie ? d.labels.tie : '', imgCell]);
+    });
+    ws.columns = [{ width: 8 }, { width: 9 }, { width: 36 }, { width: 24 }, { width: 18 }, { width: 14 },
+      { width: 10 }, { width: 13 }, { width: 11 }, { width: 11 }, { width: 10 }, { width: 38 }];
+    ws.getColumn(6).numFmt = d.weighted ? '0.0000' : '0';
+    ws.getColumn(7).numFmt = '0.00%';
+  });
 
-  const ws = wb.addWorksheet(d.labels.ranking, { views: [{ showGridLines: false }] });
-  ws.addImage(logo, { tl: { col: 0, row: 0 }, ext: { width: 220, height: 91 } });
-  ws.getCell('C2').value = d.title; ws.getCell('C2').font = { size: 16, bold: true, color: { argb: BLUE } };
-  ws.getCell('C3').value = `${d.labels.exported}: ${d.exportedAt}`;
-  ws.getCell('C4').value = `${d.labels.voted}: ${d.voted} / ${d.eligible}  ·  ${d.labels.method}: ${d.method}`;
-  ws.getRow(7).values = d.labels.rankCols;
-  styleHeader(ws.getRow(7));
-  d.scores.forEach((s) => ws.addRow([s.rank, s.person ? `${s.label} — ${s.person}` : s.label, s.department || '', Number(s.score), s.raw_votes, s.is_tie ? d.labels.tie : '']));
-  ws.columns = [{ width: 8 }, { width: 36 }, { width: 22 }, { width: 16 }, { width: 14 }, { width: 10 }];
-  ws.getColumn(4).numFmt = d.weighted ? '0.0000' : '0';
+  if (d.eligible != null) {
+    const wt = wb.addWorksheet(uniqueSheet(d.labels.turnout), { views: [{ showGridLines: false }] });
+    wt.getRow(1).values = d.labels.turnoutCols; styleHeader(wt.getRow(1));
+    (d.turnout || []).forEach((t) => wt.addRow([t.group_name || t.department || '', t.headcount, t.voted,
+      t.turnout_pct == null ? '' : Number(t.turnout_pct) / 100, t.low_turnout ? '⚠' : '', t.excluded ? '✕' : '']));
+    wt.columns = [{ width: 28 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 14 }, { width: 12 }];
+    wt.getColumn(4).numFmt = '0.0%';
+  }
 
-  const wt = wb.addWorksheet(d.labels.turnout, { views: [{ showGridLines: false }] });
-  wt.getRow(1).values = d.labels.turnoutCols; styleHeader(wt.getRow(1));
-  d.turnout.forEach((t) => wt.addRow([t.department, t.headcount, t.voted, t.turnout_pct == null ? '' : Number(t.turnout_pct) / 100,
-    t.low_turnout ? '⚠' : '', t.excluded ? '✕' : '']));
-  wt.columns = [{ width: 28 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 14 }, { width: 12 }];
-  wt.getColumn(4).numFmt = '0.0%';
-
-  const wr = wb.addWorksheet(d.labels.rules, { views: [{ showGridLines: false }] });
+  const wr = wb.addWorksheet(uniqueSheet(d.labels.rules), { views: [{ showGridLines: false }] });
   wr.getColumn(1).width = 110;
   d.rulesLines.forEach((line, i) => {
     const c = wr.getCell(i + 1, 1); c.value = line; c.alignment = { wrapText: true, vertical: 'top' };
@@ -255,8 +277,14 @@ async function printHtml(page, data) {
 
 const qrDataUrl = (url, width = 1024) => QRCode.toDataURL(url, { width, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#1E2A78', light: '#FFFFFF' } });
 
+function defaultSaveDir() {
+  for (const name of ['documents', 'downloads', 'home']) {
+    try { const p = app.getPath(name); if (p) return p; } catch { /* try the next folder */ }
+  }
+  return APP_ROOT;
+}
 async function saveDialog(defaultName, filters) {
-  const r = await dialog.showSaveDialog(adminWin, { defaultPath: path.join(app.getPath('documents'), defaultName), filters });
+  const r = await dialog.showSaveDialog(adminWin, { defaultPath: path.join(defaultSaveDir(), defaultName), filters });
   return r.canceled ? null : r.filePath;
 }
 const safeName = (s) => String(s || 'KCS-Vote').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
@@ -391,15 +419,26 @@ app.whenReady().then(() => {
 async function smokeTest(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const L = { ranking: 'อันดับ', turnout: 'อัตรามาโหวต', rules: 'กติกา', exported: 'ส่งออกเมื่อ', voted: 'โหวตแล้ว', method: 'วิธีคิดคะแนน', tie: 'เสมอ',
-    rankCols: ['อันดับ', 'ตัวเลือก', 'แผนก', 'คะแนน', 'เสียงดิบ', 'เสมอ'], turnoutCols: ['แผนก', 'พนักงาน', 'มาโหวต', 'อัตรา', 'มาโหวตน้อย', 'ไม่นับ'],
+    rankCols: ['อันดับ', 'หมายเลข', 'ตัวเลือก', 'คำบรรยาย', 'กลุ่ม', 'คะแนน', '%', 'คะแนนดิบ', 'เสียง', 'เฉลี่ย', 'เสมอ'],
+    turnoutCols: ['กลุ่ม', 'พนักงาน', 'มาโหวต', 'อัตรา', 'มาโหวตน้อย', 'ไม่นับ'],
     params: 'พารามิเตอร์', status: 'สถานะ', page: 'รายงานผลการโหวต' };
   const depts = ['ฝ่ายผลิต', 'ฝ่ายหล่อ', 'ฝ่ายแม่พิมพ์', 'ฝ่ายบัญชี', 'ฝ่ายบุคคล'];
+  const mkScores = (names, vals, ranks, ties = []) => {
+    const total = vals.reduce((a, b) => a + b, 0);
+    return names.map((d, i) => ({ rank: ranks[i],
+      number: String(i + 1).padStart(2, '0'), label: d, subtitle: 'ตัวอย่างคำบรรยาย', group_name: d,
+      score: vals[i].toFixed(6), pct: (vals[i] / total * 100).toFixed(2), raw_votes: 40 - i * 6, raw_points: 40 - i * 6,
+      avg: null, is_tie: ties.includes(i) }));
+  };
+  const scores = mkScores(depts, [2.4, 1.95, 1.5, 1.05, 0.6], [1, 2, 2, 4, 5], [1, 2]);
+  const support = mkScores(['ฝ่ายขาย', 'ฝ่ายไอที', 'ฝ่ายวิศวกรรม', 'ฝ่ายจัดซื้อ'], [1.8, 1.35, 0.9, 0.45], [1, 2, 3, 4]);
   const data = {
-    lang: 'th', title: 'รางวัลแผนกยอดเยี่ยม 2569', description: 'ทดสอบรายงาน', status: 'ประกาศผลแล้ว', exportedAt: new Date().toLocaleString('th-TH'),
-    voted: 120, eligible: 150, weighted: true, method: 'ถ่วงน้ำหนักตามแผนก', params: [['น้ำหนักโหวตแผนกตัวเอง', '×0.5'], ['อัตรามาโหวตขั้นต่ำ', '30%']],
-    scores: depts.map((d, i) => ({ rank: i === 2 ? 2 : i + 1, label: d, department: d, score: (2.4 - i * 0.45).toFixed(6), raw_votes: 40 - i * 6, is_tie: i === 1 || i === 2 })),
-    turnout: depts.map((d, i) => ({ department: d, headcount: 50 - i * 8, voted: 40 - i * 9, turnout_pct: ((40 - i * 9) / (50 - i * 8) * 100).toFixed(2), low_turnout: i === 4, excluded: i === 4 })),
-    rulesTitle: 'วิธีคิดคะแนน', rules: ['ทุกแผนกมีน้ำหนักรวม 1 คะแนน', 'โหวตแผนกตัวเองนับ ×0.5'], rulesLines: ['วิธีคิดคะแนน', '1. ทุกแผนกมีน้ำหนักรวม 1 คะแนน'], labels: L,
+    lang: 'th', title: 'รางวัลแผนกยอดเยี่ยม 2569', description: 'ทดสอบรายงานหลายหมวด', status: 'ประกาศผลแล้ว', exportedAt: new Date().toLocaleString('th-TH'),
+    voted: 120, eligible: 150, weighted: true, method: 'ถ่วงน้ำหนักตามกลุ่ม',
+    params: [['ประเภทบัตร', 'single'], ['วิธีคิดคะแนน', 'ถ่วงน้ำหนักตามกลุ่ม'], ['ห้ามเลือกกลุ่มตัวเอง', 'ไม่'], ['อัตรามาโหวตขั้นต่ำ', '30%']],
+    categories: [{ name: 'ปฏิบัติการ', label: 'ปฏิบัติการ', scores }, { name: 'สนับสนุน', label: 'สนับสนุน', scores: support }], scores,
+    turnout: depts.map((d, i) => ({ group_name: d, headcount: 50 - i * 8, voted: 40 - i * 9, turnout_pct: ((40 - i * 9) / (50 - i * 8) * 100).toFixed(2), low_turnout: i === 4, excluded: i === 4 })),
+    rulesTitle: 'วิธีคิดคะแนน', rules: ['Every department has equal voice; votes for your own department count half.'], rulesLines: ['วิธีคิดคะแนน', '1. Every department has equal voice; votes for your own department count half.'], labels: L,
   };
   try {
     await new Promise((r) => adminWin.webContents.once('did-finish-load', r));

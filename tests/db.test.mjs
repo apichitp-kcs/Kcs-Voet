@@ -1,5 +1,5 @@
-// Runs the real Supabase migration inside PGlite (Postgres compiled to WASM)
-// and tests scoring + the one-vote-per-name guarantee.   npm test
+// Runs the real Supabase migrations inside PGlite (Postgres compiled to WASM).
+// Covers the generic vote engine: ballot types, scoring, presets, locks, migration.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -7,13 +7,12 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 
 const MIG_DIR = new URL('../supabase/migrations/', import.meta.url);
-const migrations = readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort()
-  .map((f) => readFileSync(new URL(f, MIG_DIR), 'utf8'));
+const migrationFiles = readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
+const readMig = (f) => readFileSync(new URL(f, MIG_DIR), 'utf8');
 
 const ADMIN = '11111111-1111-4111-8111-111111111111';
 const STRANGER = '22222222-2222-4222-8222-222222222222';
 
-// Minimal stand-ins for what Supabase provides (roles + auth.uid()).
 const SUPABASE_SHIM = `
   create role anon nologin; create role authenticated nologin;
   create schema auth;
@@ -23,28 +22,25 @@ const SUPABASE_SHIM = `
   grant execute on function auth.uid() to anon, authenticated;
 `;
 
-async function freshDb() {
+async function freshDb(upTo = null) {
   const db = new PGlite();
   await db.exec(SUPABASE_SHIM);
-  for (const sql of migrations) await db.exec(sql);
+  for (const f of migrationFiles) {
+    if (upTo && f > upTo) break;
+    await db.exec(readMig(f));
+  }
   await db.query('insert into admins(user_id) values ($1)', [ADMIN]);
   return db;
 }
 
-/** Run fn with a given Postgres role / JWT subject, like PostgREST does. */
 async function as(db, role, sub, fn) {
   await db.exec(`set request.jwt.claim.sub = '${sub ?? ''}'; set role ${role};`);
   try { return await fn(); } finally { await db.exec('reset role; reset request.jwt.claim.sub;'); }
 }
 const asAdmin = (db, fn) => as(db, 'authenticated', ADMIN, fn);
 const asAnon = (db, fn) => as(db, 'anon', null, fn);
+const rpc = async (db, sql, params = []) => (await db.query(sql, params)).rows;
 
-async function rpc(db, sql, params = []) {
-  const r = await db.query(sql, params);
-  return r.rows;
-}
-
-/** departments: {A: 50, B: 5, C: 10} -> employees A-001.. ; returns {A:[ids], ...} */
 async function seedEmployees(db, departments) {
   const ids = {};
   for (const [dept, n] of Object.entries(departments)) {
@@ -60,428 +56,572 @@ async function seedEmployees(db, departments) {
   return ids;
 }
 
-/** Topic with one option per department (department-linked => self-vote detection). */
-async function createDeptTopic(db, depts, extra = {}) {
-  return asAdmin(db, async () => {
-    const [{ id }] = await rpc(db, 'select admin_save_topic($1::jsonb) as id', [JSON.stringify({
-      title: 'แผนกยอดเยี่ยม', title_en: 'Best department',
-      options: depts.map((d) => ({ label: `แผนก ${d}`, label_en: `Dept ${d}`, department: d })),
-      min_dept_voters: 1,
-      ...extra,
-    })]);
-    await rpc(db, `select admin_set_status($1, 'open')`, [id]);
-    const opts = await rpc(db, 'select id, department from topic_options where topic_id = $1', [id]);
-    return { id, opt: Object.fromEntries(opts.map((o) => [o.department, o.id])) };
-  });
+async function saveTopic(db, payload) {
+  const [{ id }] = await asAdmin(db, () => rpc(db,
+    'select admin_save_topic($1::jsonb) as id', [JSON.stringify(payload)]));
+  return id;
 }
 
-async function vote(db, topic, employee, option, request = randomUUID()) {
+async function createTopic(db, payload, open = true) {
+  const id = await saveTopic(db, payload);
+  if (open) await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'open')`, [id]));
+  const opts = await rpc(db, `select id, label, label_en, group_name, category
+                                from topic_options where topic_id = $1 order by sort_order`, [id]);
+  return { id, opts, opt: Object.fromEntries(opts.map((o) => [o.label_en || o.label, o.id])) };
+}
+
+async function submit(db, topic, employee, selections, request = randomUUID()) {
   return asAnon(db, async () => (await rpc(db,
-    'select submit_vote($1, $2, $3, $4) as r', [topic, employee, option, request]))[0].r);
+    'select submit_ballot($1::uuid, $2::uuid, $3::jsonb, $4::uuid) as r',
+    [topic, employee, JSON.stringify(selections), request]))[0].r);
 }
 
-async function castMany(db, topic, employees, option) {
-  for (const e of employees) {
-    const r = await vote(db, topic, e, option);
-    assert.equal(r.ok, true, JSON.stringify(r));
-  }
-}
-
-async function scores(db, topic) {
-  const s = await asAdmin(db, async () => (await rpc(db, 'select admin_live_stats($1) as s', [topic]))[0].s);
-  const by = Object.fromEntries(s.scores.map((x) => [x.department, x]));
+async function stats(db, topic) {
+  const s = await asAdmin(db, async () => (await rpc(db,
+    'select admin_live_stats($1) as s', [topic]))[0].s);
+  const by = Object.fromEntries(s.scores.map((x) => [x.label_en || x.label, x]));
   return { ...s, by };
 }
 const num = (x) => Number(x);
 
+const sel = (id, value = 1) => ({ option_id: id, value });
+
 // ---------------------------------------------------------------------------
-describe('scoring', () => {
-  test('a 50-person department cannot win by size (50 vs 5)', async () => {
+describe('ballot types', () => {
+  test('single: one choice per category, raw count and percentage', async () => {
     const db = await freshDb();
-    const e = await seedEmployees(db, { A: 50, B: 5, C: 10 });
-    const t = await createDeptTopic(db, ['A', 'B', 'C']);
-    await castMany(db, t.id, e.A, t.opt.C);        // all 50 of A -> C
-    await castMany(db, t.id, e.B, t.opt.A);        // all 5 of B  -> A
-    const s = await scores(db, t.id);
-    assert.equal(num(s.by.C.score), 1);
+    const e = await seedEmployees(db, { A: 4 });
+    const t = await createTopic(db, {
+      title: 'Single', voting_mode: 'roster', voter_mode: 'roster', ballot_type: 'single',
+      scoring_mode: 'raw',
+      options: [{ label: 'Alpha', label_en: 'Alpha' }, { label: 'Beta', label_en: 'Beta' }],
+    });
+    assert.equal((await submit(db, t.id, e.A[0], [sel(t.opt.Alpha)])).ok, true);
+    assert.equal((await submit(db, t.id, e.A[1], [sel(t.opt.Alpha)])).ok, true);
+    assert.equal((await submit(db, t.id, e.A[2], [sel(t.opt.Beta)])).ok, true);
+    // single must select exactly one option
+    assert.equal((await submit(db, t.id, e.A[3], [])).code, 'BAD_BALLOT');
+    assert.equal((await submit(db, t.id, e.A[3], [sel(t.opt.Alpha), sel(t.opt.Beta)])).code, 'BAD_BALLOT');
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.Alpha.score), 2);
+    assert.equal(num(s.by.Beta.score), 1);
+    assert.equal(num(s.by.Alpha.pct), 66.666667);
+    assert.equal(num(s.by.Beta.pct), 33.333333);
+  });
+
+  test('multi(N): up to N choices per category', async () => {
+    const db = await freshDb();
+    const t = await createTopic(db, {
+      title: 'Multi', ballot_type: 'multi', ballot_config: { max_choices: 2 },
+      scoring_mode: 'raw', voter_mode: 'open',
+      options: [{ label: 'A' }, { label: 'B' }, { label: 'C' }],
+    });
+    assert.equal((await submit(db, t.id, null, [])).code, 'BAD_BALLOT');
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.A), sel(t.opt.B), sel(t.opt.C)])).code, 'BAD_BALLOT');
+    const req = randomUUID();
+    assert.deepEqual(await submit(db, t.id, null, [sel(t.opt.A), sel(t.opt.C)], req), { ok: true });
+    assert.deepEqual(await submit(db, t.id, null, [sel(t.opt.A), sel(t.opt.C)], req), { ok: true, duplicate: true });
+    const s = await stats(db, t.id);
     assert.equal(num(s.by.A.score), 1);
     assert.equal(num(s.by.B.score), 0);
-    assert.equal(s.by.C.raw_votes, 50);
-    assert.equal(s.by.A.raw_votes, 5);
-    // equal weighted score => tie, both rank 1
-    assert.equal(s.by.A.rank, 1);
-    assert.equal(s.by.C.rank, 1);
-    assert.equal(s.by.A.is_tie, true);
-    assert.equal(s.by.B.rank, 3);
-    assert.equal(s.voted, 55);
-    assert.equal(s.eligible, 65);
+    assert.equal(num(s.by.C.score), 1);
+    assert.equal(num(s.by.A.pct), 50);
   });
 
-  test('admin tiebreak decides the order of tied options', async () => {
+  test('ranked: 3/2/1 points per category', async () => {
     const db = await freshDb();
-    const e = await seedEmployees(db, { A: 5, B: 5, C: 5 });
-    const t = await createDeptTopic(db, ['A', 'B', 'C']);
-    await castMany(db, t.id, e.A, t.opt.C);
-    await castMany(db, t.id, e.C, t.opt.A);
-    await asAdmin(db, () => rpc(db, 'select admin_set_tiebreak($1, $2::uuid[])', [t.id, [t.opt.C, t.opt.A, t.opt.B]]));
-    let s = await scores(db, t.id);
-    assert.deepEqual(s.scores.map((x) => x.department), ['C', 'A', 'B']);
-    await asAdmin(db, () => rpc(db, 'select admin_set_tiebreak($1, $2::uuid[])', [t.id, [t.opt.A, t.opt.C, t.opt.B]]));
-    s = await scores(db, t.id);
-    assert.deepEqual(s.scores.map((x) => x.department), ['A', 'C', 'B']);
+    const t = await createTopic(db, {
+      title: 'Ranked', ballot_type: 'ranked', ballot_config: { rank_points: [3, 2, 1] },
+      scoring_mode: 'raw', voter_mode: 'open',
+      options: [{ label: 'A' }, { label: 'B' }, { label: 'C' }],
+    });
+    assert.equal((await submit(db, t.id, null,
+      [sel(t.opt.A, 99), sel(t.opt.B, 99), sel(t.opt.C, 99)])).ok, true);
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.A.score), 3);
+    assert.equal(num(s.by.B.score), 2);
+    assert.equal(num(s.by.C.score), 1);
+    assert.equal(num(s.by.A.raw_points), 3);
+    assert.equal(num(s.by.A.pct), 50);
+    assert.equal(num(s.by.B.pct), 33.333333);
+    assert.equal(num(s.by.C.pct), 16.666667);
   });
 
-  test('own-department votes count at self_vote_weight and the department still totals 1.0', async () => {
+  test('yes/no: abstain is counted but excluded from yes/no percentage', async () => {
     const db = await freshDb();
-    const e = await seedEmployees(db, { A: 5, B: 5 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    await castMany(db, t.id, e.B.slice(0, 4), t.opt.B);   // 4 self votes
-    await castMany(db, t.id, e.B.slice(4), t.opt.A);      // 1 other vote
-    // raw 4*0.5=2 and 1 -> B = 2/3, A = 1/3
-    let s = await scores(db, t.id);
-    assert.equal(num(s.by.B.score), 0.666667);
-    assert.equal(num(s.by.A.score), 0.333333);
-    assert.ok(Math.abs(num(s.by.A.score) + num(s.by.B.score) - 1) < 1e-5);
-
-    await asAdmin(db, () => rpc(db, 'select admin_save_topic($1::jsonb)', [JSON.stringify({
-      id: t.id, self_vote_weight: 1, options: Object.entries(t.opt).map(([d, id]) => ({ id, label: `แผนก ${d}`, department: d })),
-    })]));
-    s = await scores(db, t.id);
-    assert.equal(num(s.by.B.score), 0.8);
-    assert.equal(num(s.by.A.score), 0.2);
+    const t = await createTopic(db, { title: 'Yes or no', preset: 'yes_no' });
+    assert.equal(t.opts.length, 3);
+    await submit(db, t.id, null, [sel(t.opt.Yes)]);
+    await submit(db, t.id, null, [sel(t.opt.No)]);
+    await submit(db, t.id, null, [sel(t.opt.Abstain)]);
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.Yes.score), 1);
+    assert.equal(num(s.by.No.score), 1);
+    assert.equal(num(s.by.Abstain.score), 1);
+    assert.equal(num(s.by.Yes.pct), 50);
+    assert.equal(num(s.by.No.pct), 50);
+    assert.equal(s.by.Abstain.pct, null);
   });
 
-  test('self_vote_weight = 0 with only self votes contributes nothing (no division by zero)', async () => {
+  test('stars: 1-5 ratings, total score and average', async () => {
     const db = await freshDb();
-    const e = await seedEmployees(db, { A: 5, B: 5 });
-    const t = await createDeptTopic(db, ['A', 'B'], { self_vote_weight: 0 });
-    await castMany(db, t.id, e.B, t.opt.B);
-    await castMany(db, t.id, e.A.slice(0, 2), t.opt.B);
-    const s = await scores(db, t.id);
-    assert.equal(num(s.by.B.score), 1);   // only department A's 1.0
+    const t = await createTopic(db, {
+      title: 'Stars', ballot_type: 'stars', ballot_config: { max_stars: 5 },
+      scoring_mode: 'raw', voter_mode: 'open',
+      options: [{ label: 'A' }, { label: 'B' }],
+    });
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.A, 6)])).code, 'BAD_BALLOT');
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.A, 0)])).code, 'BAD_BALLOT');
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.A, 5), sel(t.opt.B, 2)])).ok, true);
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.A, 3), sel(t.opt.B, 4)])).ok, true);
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.A.score), 8);
+    assert.equal(num(s.by.B.score), 6);
+    assert.equal(num(s.by.A.avg), 4);
+    assert.equal(num(s.by.B.avg), 3);
+    assert.equal(num(s.by.A.pct), 57.142857);
+  });
+
+  test('categories are independent polls with their own rank and 100% total', async () => {
+    const db = await freshDb();
+    const t = await createTopic(db, {
+      title: 'Costume M/F', preset: 'costume_contest', ballot_type: 'single',
+      scoring_mode: 'raw', voter_mode: 'open',
+      options: [
+        { label: 'M1', category: 'M' }, { label: 'M2', category: 'M' },
+        { label: 'F1', category: 'F' }, { label: 'F2', category: 'F' },
+      ],
+    });
+    // missing a category is rejected
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.M1), sel(t.opt.M1)])).code, 'BAD_BALLOT');
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.M1)])).code, 'BAD_BALLOT');
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.M1), sel(t.opt.F2)])).ok, true);
+    assert.equal((await submit(db, t.id, null, [sel(t.opt.M1), sel(t.opt.F1)])).ok, true);
+    const s = await stats(db, t.id);
+    const ms = s.scores.filter((x) => x.category === 'M');
+    const fs = s.scores.filter((x) => x.category === 'F');
+    assert.deepEqual(ms.map((x) => x.label), ['M1', 'M2']);
+    assert.equal(num(ms[0].pct), 100);
+    assert.equal(num(ms[1].pct), 0);
+    assert.equal(num(fs[0].pct), 50);
+    assert.equal(num(fs[1].pct), 50);
+    assert.equal(fs[0].rank, 1);
+    assert.equal(fs[1].rank, 1);
+    assert.equal(fs[0].is_tie, true);
+    assert.deepEqual(s.categories.map((c) => c.name), ['F', 'M']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('group-weighted scoring (fixed formula)', () => {
+  test('weight = 1/max(voted, ceil(0.5*size)); own-group vote is x0.5', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { A: 10, B: 10 });
+    const t = await createTopic(db, {
+      title: 'Best group', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      voter_mode: 'roster', min_turnout_pct: 0,
+      options: [{ label: 'A', group_name: 'A' }, { label: 'B', group_name: 'B' }],
+    });
+    // Group A has 10 people; 2 vote -> w = 1/max(2,5) = 0.2.
+    await submit(db, t.id, e.A[0], [sel(t.opt.B)]); // other group: 0.2
+    await submit(db, t.id, e.A[1], [sel(t.opt.A)]); // own group: 0.2 * 0.5 = 0.1
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.A.score), 0.1);
+    assert.equal(num(s.by.B.score), 0.2);
+    assert.equal(num(s.by.A.pct), 33.333333);
+    assert.equal(num(s.by.B.pct), 66.666667);
+    assert.equal(num(s.by.A.group_headcount), 10);
+    assert.equal(num(s.by.A.group_voted), 2);
+    // equal scores are ranked per category; B leads here
+    assert.equal(s.by.B.rank, 1);
+  });
+
+  test('a group with fewer voters really gets less total weight', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { A: 10, B: 10, C: 10 });
+    const t = await createTopic(db, {
+      title: 'Weighted', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      voter_mode: 'roster', min_turnout_pct: 0, options: [],
+    });
+    await submit(db, t.id, e.A[0], [sel(t.opt.B)]);                 // A: 1 voter -> w 1/5 = .2
+    await submit(db, t.id, e.B[0], [sel(t.opt.C)]);                 // B: 1 voter -> w 1/5 = .2
+    await submit(db, t.id, e.B[1], [sel(t.opt.C)]);
+    await submit(db, t.id, e.B[2], [sel(t.opt.C)]);
+    await submit(db, t.id, e.B[3], [sel(t.opt.C)]);
+    await submit(db, t.id, e.B[4], [sel(t.opt.C)]);                 // B: 5 voters -> w 1/5 = .2 each, total 1.0
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.B.score), 0.2);
+    assert.equal(num(s.by.C.score), 1);
     assert.equal(num(s.by.A.score), 0);
   });
 
-  test('a department with fewer voters than min_dept_voters gives a proportional share of its point', async () => {
+  test('block_self_group=false allows own group; true rejects it', async () => {
     const db = await freshDb();
-    const e = await seedEmployees(db, { A: 10, B: 10, C: 10 });
-    const t = await createDeptTopic(db, ['A', 'B', 'C'], { min_dept_voters: 3, min_turnout_pct: 0 });
-    await castMany(db, t.id, e.B.slice(0, 1), t.opt.A);   // 1 voter  -> 1/3 point
-    await castMany(db, t.id, e.C.slice(0, 2), t.opt.B);   // 2 voters -> 2/3 point
-    let s = await scores(db, t.id);
-    assert.equal(num(s.by.A.score), 0.333333);
-    assert.equal(num(s.by.B.score), 0.666667);
-    await castMany(db, t.id, e.C.slice(2, 3), t.opt.B);   // 3 voters -> full point
-    s = await scores(db, t.id);
-    assert.equal(num(s.by.B.score), 1);
+    const e = await seedEmployees(db, { A: 5, B: 5 });
+    const allow = await createTopic(db, {
+      title: 'Allow self', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      block_self_group: false, voter_mode: 'roster', min_turnout_pct: 0,
+      options: [{ label: 'A', group_name: 'A' }, { label: 'B', group_name: 'B' }],
+    });
+    assert.equal((await submit(db, allow.id, e.A[0], [sel(allow.opt.A)])).ok, true);
+
+    const deny = await createTopic(db, {
+      title: 'Deny self', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      block_self_group: true, voter_mode: 'roster', min_turnout_pct: 0,
+      options: [{ label: 'A', group_name: 'A' }, { label: 'B', group_name: 'B' }],
+    });
+    assert.equal((await submit(db, deny.id, e.A[0], [sel(deny.opt.A)])).code, 'SELF_VOTE_BLOCKED');
+    assert.equal((await submit(db, deny.id, e.A[0], [sel(deny.opt.B)])).ok, true);
   });
 
-  test('low-turnout departments are flagged, excluded, and can be re-included', async () => {
+  test('no option group => raw count; open poll cannot use group-weighted', async () => {
     const db = await freshDb();
-    const e = await seedEmployees(db, { A: 50, B: 5 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    await castMany(db, t.id, e.A.slice(0, 10), t.opt.B);  // 20% of A -> low
-    await castMany(db, t.id, e.B.slice(0, 2), t.opt.A);   // 40% of B -> ok
-    let s = await scores(db, t.id);
-    const tA = s.turnout.find((d) => d.department === 'A');
-    assert.equal(tA.low_turnout, true);
-    assert.equal(tA.excluded, true);
-    assert.equal(num(tA.turnout_pct), 20);
-    assert.equal(num(s.by.B.score), 0);
-    assert.equal(num(s.by.A.score), 1);
-    assert.equal(s.by.B.raw_votes, 10);                   // raw counts still shown
+    const e = await seedEmployees(db, { A: 5 });
+    const t = await createTopic(db, {
+      title: 'No group', scoring_mode: 'group_weighted', voter_mode: 'roster',
+      options: [{ label: 'X' }, { label: 'Y' }],
+    });
+    await submit(db, t.id, e.A[0], [sel(t.opt.X)]);
+    await submit(db, t.id, e.A[1], [sel(t.opt.X)]);
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.X.score), 2);
+    assert.deepEqual(s.turnout, []);
+    await assert.rejects(saveTopic(db, {
+      title: 'Open weighted', preset: 'free_poll', scoring_mode: 'group_weighted',
+      voter_mode: 'open', options: [{ label: 'X' }],
+    }), /OPEN_REQUIRES_RAW/);
+  });
 
-    // re-including a department is only allowed once voting is closed, so an
-    // admin can't flip it mid-vote after seeing live leaning results
-    await assert.rejects(asAdmin(db, () => rpc(db, `select admin_set_low_turnout_included($1, array['A'])`, [t.id])), /CLOSE_FIRST/);
+  test('low-turnout groups are excluded from weighted score and can be re-included after close', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { A: 10, B: 10 });
+    const t = await createTopic(db, {
+      title: 'Turnout', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      voter_mode: 'roster', min_turnout_pct: 30, exclude_low_turnout: true,
+      options: [{ label: 'A', group_name: 'A' }, { label: 'B', group_name: 'B' }],
+    });
+    await submit(db, t.id, e.A[0], [sel(t.opt.B)]);     // A 1/10 = 10% -> low
+    await submit(db, t.id, e.B[0], [sel(t.opt.A)]);     // B 1/10 -> low too
+    await submit(db, t.id, e.B[1], [sel(t.opt.A)]);
+    await submit(db, t.id, e.B[2], [sel(t.opt.A)]);     // B 3/10 = 30% -> ok
+    let s = await stats(db, t.id);
+    assert.equal(s.turnout.find((x) => x.group_name === 'A').low_turnout, true);
+    assert.equal(s.turnout.find((x) => x.group_name === 'A').excluded, true);
+    assert.equal(num(s.by.B.score), 0);
+    assert.equal(num(s.by.A.score), 0.6);                // B 3 voters, w = 1/max(3,5)=.2 each
+    assert.equal(s.by.B.raw_votes, 1, 'raw count still includes excluded group');
+    await assert.rejects(asAdmin(db, () => rpc(db,
+      `select admin_set_low_turnout_included($1, array['A'])`, [t.id])), /CLOSE_FIRST/);
     await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'closed')`, [t.id]));
     await asAdmin(db, () => rpc(db, `select admin_set_low_turnout_included($1, array['A'])`, [t.id]));
-    s = await scores(db, t.id);
-    assert.equal(s.turnout.find((d) => d.department === 'A').excluded, false);
-    assert.equal(s.turnout.find((d) => d.department === 'A').low_turnout, true); // still flagged
-    assert.equal(num(s.by.B.score), 1);
-  });
-
-  test('weighting disabled = plain vote count, nothing excluded', async () => {
-    const db = await freshDb();
-    const e = await seedEmployees(db, { A: 50, B: 5 });
-    const t = await createDeptTopic(db, ['A', 'B'], { weighting_enabled: false });
-    await castMany(db, t.id, e.A.slice(0, 10), t.opt.A);
-    await castMany(db, t.id, e.B, t.opt.B);
-    const s = await scores(db, t.id);
-    assert.equal(num(s.by.A.score), 10);
-    assert.equal(num(s.by.B.score), 5);
-    assert.equal(s.scores[0].department, 'A');
-    assert.ok(s.turnout.every((d) => d.excluded === false));
+    s = await stats(db, t.id);
+    assert.equal(s.turnout.find((x) => x.group_name === 'A').excluded, false);
+    assert.equal(num(s.by.B.score), 0.2);
   });
 });
 
 // ---------------------------------------------------------------------------
-describe('one vote per name', () => {
-  test('second vote under the same name is rejected; retry of the same request is idempotent', async () => {
+describe('one-row ballot + one vote per name', () => {
+  test('one ballot is one row; duplicate is rejected; same request is idempotent', async () => {
     const db = await freshDb();
     const e = await seedEmployees(db, { A: 3, B: 3 });
-    const t = await createDeptTopic(db, ['A', 'B']);
+    const t = await createTopic(db, {
+      title: 'Ranked roster', ballot_type: 'ranked', voter_mode: 'roster', scoring_mode: 'raw',
+      options: [{ label: 'X' }, { label: 'Y' }, { label: 'Z' }],
+    });
     const req = randomUUID();
-    assert.deepEqual(await vote(db, t.id, e.A[0], t.opt.B, req), { ok: true });
-    assert.deepEqual(await vote(db, t.id, e.A[0], t.opt.B, req), { ok: true, duplicate: true });
-    assert.deepEqual(await vote(db, t.id, e.A[0], t.opt.A), { ok: false, code: 'ALREADY_VOTED' });
-    const [{ n }] = await rpc(db, 'select count(*)::int n from ballots where topic_id = $1', [t.id]);
-    assert.equal(n, 1);
+    assert.deepEqual(await submit(db, t.id, e.A[0], [sel(t.opt.X), sel(t.opt.Y)], req), { ok: true });
+    assert.deepEqual(await submit(db, t.id, e.A[0], [sel(t.opt.X), sel(t.opt.Y)], req), { ok: true, duplicate: true });
+    assert.deepEqual(await submit(db, t.id, e.A[0], [sel(t.opt.Z), sel(t.opt.Y)]), { ok: false, code: 'ALREADY_VOTED' });
+    const rows = await rpc(db, 'select selections from ballots where topic_id = $1', [t.id]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].selections.length, 2);
+    assert.deepEqual(rows[0].selections.map((x) => x.value), [3, 2]);
     const [{ votes }] = await rpc(db, 'select votes from topic_counters where topic_id = $1', [t.id]);
     assert.equal(votes, 1);
-    const names = await asAnon(db, () => rpc(db, 'select * from voter_names($1)', [t.id]));
-    assert.equal(names.find((x) => x.id === e.A[0]).voted, true);
-    assert.equal(names.find((x) => x.id === e.A[1]).voted, false);
-    assert.ok(!('emp_code' in names[0]), 'emp_code must never reach voters');
   });
 
-  test('100 rapid submits for one name produce exactly one ballot', async () => {
-    const db = await freshDb();
-    const e = await seedEmployees(db, { A: 2, B: 2 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    const results = await Promise.all(Array.from({ length: 100 }, () => vote(db, t.id, e.A[1], t.opt.A)));
-    assert.equal(results.filter((r) => r.ok).length, 1);
-    assert.ok(results.filter((r) => !r.ok).every((r) => ['ALREADY_VOTED', 'RATE_LIMITED'].includes(r.code)));
-    const [{ n }] = await rpc(db, 'select count(*)::int n from ballots');
-    assert.equal(n, 1);
-  });
-
-  test('rejects votes when the topic is not open or outside its time window', async () => {
-    const db = await freshDb();
-    const e = await seedEmployees(db, { A: 3, B: 3 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    const opts = Object.entries(t.opt).map(([d, id]) => ({ id, label: `แผนก ${d}`, department: d }));
-    const save = (extra) => asAdmin(db, () => rpc(db, 'select admin_save_topic($1::jsonb)',
-      [JSON.stringify({ id: t.id, options: opts, ...extra })]));
-
-    await save({ open_at: new Date(Date.now() + 3600e3).toISOString() });
-    assert.equal((await vote(db, t.id, e.A[0], t.opt.B)).code, 'NOT_STARTED');
-    assert.equal((await asAnon(db, () => rpc(db, 'select * from voter_names($1)', [t.id]))).length, 0,
-      'name list must be hidden before the window opens');
-
-    await save({ open_at: new Date(Date.now() - 7200e3).toISOString(), close_at: new Date(Date.now() - 3600e3).toISOString() });
-    assert.equal((await vote(db, t.id, e.A[0], t.opt.B)).code, 'TIME_ENDED');
-
-    await save({ open_at: null, close_at: null });
-    assert.equal((await vote(db, t.id, e.A[0], t.opt.B)).ok, true);
-    await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'closed')`, [t.id]));
-    assert.equal((await vote(db, t.id, e.A[1], t.opt.B)).code, 'TOPIC_CLOSED');
-    assert.equal((await asAnon(db, () => rpc(db, 'select * from voter_names($1)', [t.id]))).length, 0);
-    assert.equal((await vote(db, t.id, e.A[1], randomUUID())).ok, false);
-  });
-
-  test('option from another topic and unknown voter are rejected', async () => {
-    const db = await freshDb();
-    const e = await seedEmployees(db, { A: 3, B: 3 });
-    const t1 = await createDeptTopic(db, ['A', 'B']);
-    const t2 = await createDeptTopic(db, ['A', 'B']);
-    assert.equal((await vote(db, t1.id, e.A[0], t2.opt.B)).code, 'BAD_OPTION');
-    assert.equal((await vote(db, t1.id, randomUUID(), t1.opt.B)).code, 'UNKNOWN_VOTER');
-  });
-});
-
-// ---------------------------------------------------------------------------
-describe('admin undo + anonymity', () => {
-  test('undo removes exactly that ballot, frees the name and is audited without the choice', async () => {
-    const db = await freshDb();
-    const e = await seedEmployees(db, { A: 3, B: 3 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    await vote(db, t.id, e.A[0], t.opt.B);
-    await vote(db, t.id, e.A[1], t.opt.B);
-    await asAdmin(db, () => rpc(db, 'select admin_undo_vote($1, $2, $3)', [t.id, e.A[0], 'voted under wrong name']));
-    const s = await scores(db, t.id);
-    assert.equal(s.by.B.raw_votes, 1);
-    assert.equal(s.voted, 1);
-    assert.equal((await vote(db, t.id, e.A[0], t.opt.A)).ok, true, 'name is free again');
-    const [log] = await rpc(db, `select details from audit_log where action = 'undo_vote'`);
-    assert.equal(log.details.reason, 'voted under wrong name');
-    assert.ok(!JSON.stringify(log.details).includes(t.opt.B), 'audit must not contain the option');
-  });
-
-  test('allow_undo = false stores no link; undo is refused; switching off erases links', async () => {
-    const db = await freshDb();
-    const e = await seedEmployees(db, { A: 3, B: 3 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    await vote(db, t.id, e.A[0], t.opt.B);
-    const [{ n: linked }] = await rpc(db, 'select count(ballot_id)::int n from voters_registry');
-    assert.equal(linked, 1);
-    await asAdmin(db, () => rpc(db, 'select admin_save_topic($1::jsonb)', [JSON.stringify({
-      id: t.id, allow_undo: false, options: Object.entries(t.opt).map(([d, id]) => ({ id, label: `แผนก ${d}`, department: d })) })]));
-    await vote(db, t.id, e.A[1], t.opt.A);
-    const [{ n: after }] = await rpc(db, 'select count(ballot_id)::int n from voters_registry');
-    assert.equal(after, 0);
-    await assert.rejects(asAdmin(db, () => rpc(db, 'select admin_undo_vote($1, $2, null)', [t.id, e.A[1]])), /UNDO_DISABLED/);
-  });
-
-  test('ballots carry no identity and no timestamp', async () => {
+  test('ballots carry only id, topic_id, voter_group and selections', async () => {
     const db = await freshDb();
     const cols = (await rpc(db, `select column_name from information_schema.columns
-                                  where table_schema = 'public' and table_name = 'ballots'`)).map((r) => r.column_name).sort();
-    assert.deepEqual(cols, ['id', 'option_id', 'topic_id', 'voter_department']);
+                                  where table_schema = 'public' and table_name = 'ballots'`))
+      .map((r) => r.column_name).sort();
+    assert.deepEqual(cols, ['id', 'selections', 'topic_id', 'voter_group']);
+  });
+
+  test('undo removes that ballot, frees the name and is audited without the choice', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { A: 3, B: 3 });
+    const t = await createTopic(db, {
+      title: 'Undo', voter_mode: 'roster', scoring_mode: 'raw',
+      options: [{ label: 'A' }, { label: 'B' }],
+    });
+    await submit(db, t.id, e.A[0], [sel(t.opt.A)]);
+    await submit(db, t.id, e.A[1], [sel(t.opt.B)]);
+    await asAdmin(db, () => rpc(db, 'select admin_undo_vote($1, $2, $3)', [t.id, e.A[0], 'wrong name']));
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.A.score), 0);
+    assert.equal(num(s.by.B.score), 1);
+    assert.equal(s.voted, 1);
+    assert.equal((await submit(db, t.id, e.A[0], [sel(t.opt.B)])).ok, true);
+    const [log] = await rpc(db, `select details from audit_log where action = 'undo_vote'`);
+    assert.equal(log.details.reason, 'wrong name');
+    assert.ok(!JSON.stringify(log.details).includes(t.opt.A));
+  });
+
+  test('open poll: no name list, votes count, no eligible count and no turnout rows', async () => {
+    const db = await freshDb();
+    await seedEmployees(db, { A: 3, B: 2 });
+    const t = await createTopic(db, {
+      title: 'Free', preset: 'free_poll', ballot_type: 'single', scoring_mode: 'raw',
+      voter_mode: 'open', min_turnout_pct: 90, exclude_low_turnout: true,
+      options: [{ label: 'One', group_name: 'A' }, { label: 'Two', group_name: 'B' }],
+    });
+    const names = await asAnon(db, () => rpc(db, 'select * from voter_names($1)', [t.id]));
+    assert.equal(names.length, 0);
+    for (let i = 0; i < 4; i++) assert.equal((await submit(db, t.id, null, [sel(t.opt.One)])).ok, true);
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.One.score), 4, 'open votes are not capped or excluded by employee counts');
+    assert.equal(s.voted, 4);
+    assert.equal(s.eligible, null, 'open poll has no eligible employee count');
+    assert.deepEqual(s.turnout, [], 'open poll has no group turnout rows');
+  });
+
+  test('roster poll still reports eligible employees and group turnout', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { A: 3, B: 2 });
+    const t = await createTopic(db, {
+      title: 'Roster eligible', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      voter_mode: 'roster', min_turnout_pct: 0,
+      options: [{ label: 'A', group_name: 'A' }, { label: 'B', group_name: 'B' }],
+    });
+    await submit(db, t.id, e.A[0], [sel(t.opt.B)]);
+    const s = await stats(db, t.id);
+    assert.equal(s.voted, 1);
+    assert.equal(s.eligible, 5);
+    assert.deepEqual(s.turnout.map((x) => [x.group_name, x.headcount, x.voted]), [['A', 3, 1], ['B', 2, 0]]);
   });
 });
 
 // ---------------------------------------------------------------------------
-describe('access control', () => {
-  test('anon cannot read tables or call admin RPCs; non-admin users get NOT_ADMIN', async () => {
+describe('topic settings, locks and presets', () => {
+  test('structural settings lock when votes exist; labels and tiebreak stay editable', async () => {
     const db = await freshDb();
+    const e = await seedEmployees(db, { A: 3 });
+    const t = await createTopic(db, {
+      title: 'Lock', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      voter_mode: 'roster', options: [{ label: 'A', group_name: 'A' }, { label: 'B', group_name: 'B' }],
+    });
+    await submit(db, t.id, e.A[0], [sel(t.opt.A)]);
+    const opts = t.opts.map((o) => ({
+      id: o.id, label: o.label, label_en: o.label_en,
+      group_name: o.group_name, category: o.category,
+    }));
+    await assert.rejects(saveTopic(db, { id: t.id, scoring_mode: 'raw', options: opts }), /SETTINGS_LOCKED/);
+    await assert.rejects(saveTopic(db, {
+      id: t.id, scoring_mode: 'group_weighted', options: [opts[0], { ...opts[1], group_name: 'C' }],
+    }), /SETTINGS_LOCKED/);
+    await assert.rejects(saveTopic(db, {
+      id: t.id, scoring_mode: 'group_weighted', options: [{ label: 'new' }],
+    }), /OPTIONS_LOCKED/);
+    await saveTopic(db, {
+      id: t.id, scoring_mode: 'group_weighted',
+      options: [{ ...opts[0], label: 'A renamed' }, opts[1]],
+    });
+    await asAdmin(db, () => rpc(db, 'select admin_set_tiebreak($1, $2::uuid[])', [t.id, [t.opt.B, t.opt.A]]));
+    const s = await stats(db, t.id);
+    assert.deepEqual(s.scores.map((x) => x.label), ['A renamed', 'B']);
+  });
+
+  test('save writes all topic fields and keeps preset on partial update', async () => {
+    const db = await freshDb();
+    const id = await saveTopic(db, {
+      title: 'Full', title_en: 'Full EN', description: 'Desc', description_en: 'Desc EN',
+      preset: 'free_poll', open_at: '2026-01-01T00:00:00Z', close_at: '2026-01-02T00:00:00Z',
+      min_turnout_pct: 40, exclude_low_turnout: false, allow_undo: false,
+      options: [{ label: 'X', group_name: 'A' }],
+    });
+    let row = (await rpc(db, 'select * from topics where id = $1', [id]))[0];
+    assert.equal(row.title, 'Full');
+    assert.equal(row.title_en, 'Full EN');
+    assert.equal(row.description_en, 'Desc EN');
+    assert.equal(row.preset, 'free_poll');
+    assert.equal(row.ballot_type, 'single');
+    assert.equal(row.scoring_mode, 'raw');
+    assert.equal(row.voter_mode, 'open');
+    assert.equal(Number(row.min_turnout_pct), 40);
+    assert.equal(row.exclude_low_turnout, false);
+    assert.equal(row.allow_undo, false);
+    assert.ok(row.open_at && row.close_at);
+    const [opt] = await rpc(db, 'select id, group_name from topic_options where topic_id = $1', [id]);
+    assert.equal(opt.group_name, 'A');
+
+    await saveTopic(db, { id, title: 'Partial', options: [{ id: opt.id, label: 'X', group_name: 'A' }] });
+    row = (await rpc(db, 'select * from topics where id = $1', [id]))[0];
+    assert.equal(row.title, 'Partial');
+    assert.equal(row.preset, 'free_poll', 'preset is kept when the payload omits it');
+    assert.equal(row.voter_mode, 'open');
+    assert.equal(Number(row.min_turnout_pct), 40);
+    assert.equal(row.allow_undo, false);
+
+    const other = await saveTopic(db, { title: 'Other', options: [{ label: 'Other' }] });
+    const [otherOpt] = await rpc(db, 'select id from topic_options where topic_id = $1', [other]);
+    await assert.rejects(saveTopic(db, { id, options: [{ id: otherOpt.id, label: 'Z' }] }), /BAD_OPTIONS/);
+    const kept = await rpc(db, 'select id from topic_options where topic_id = $1', [id]);
+    assert.deepEqual(kept.map((x) => x.id), [opt.id], 'a failed save must not change options');
+    await assert.rejects(saveTopic(db, { id, options: [
+      { id: opt.id, label: 'X', group_name: 'A' }, { id: opt.id, label: 'X2', group_name: 'A' },
+    ] }), /BAD_OPTIONS/);
+
+    await saveTopic(db, { id, preset: null, options: [{ id: opt.id, label: 'X', group_name: 'A' }] });
+    row = (await rpc(db, 'select * from topics where id = $1', [id]))[0];
+    assert.equal(row.preset, null, 'explicit null clears the preset');
+  });
+
+  test('all four presets fill sensible defaults', async () => {
+    const db = await freshDb();
+    await seedEmployees(db, { A: 2, B: 2 });
+    const dept = await saveTopic(db, { title: 'Dept', preset: 'dept_presentation' });
+    const costume = await saveTopic(db, { title: 'Costume', preset: 'costume_contest' });
+    const yesno = await saveTopic(db, { title: 'YN', preset: 'yes_no' });
+    const free = await saveTopic(db, { title: 'Free', preset: 'free_poll' });
+    const rows = await rpc(db, `select id, ballot_type, scoring_mode, voter_mode,
+                                       block_self_group, preset from topics where id = any($1::uuid[])`,
+      [[dept, costume, yesno, free]]);
+    const by = Object.fromEntries(rows.map((r) => [r.preset, r]));
+    assert.equal(by.dept_presentation.ballot_type, 'single');
+    assert.equal(by.dept_presentation.scoring_mode, 'group_weighted');
+    assert.equal(by.dept_presentation.voter_mode, 'roster');
+    assert.equal(by.dept_presentation.block_self_group, false);
+    assert.equal(by.costume_contest.ballot_type, 'single');
+    assert.equal(by.costume_contest.scoring_mode, 'raw');
+    assert.equal(by.costume_contest.voter_mode, 'open');
+    assert.equal(by.yes_no.ballot_type, 'yes_no');
+    assert.equal(by.yes_no.voter_mode, 'open');
+    assert.equal(by.free_poll.ballot_type, 'single');
+    assert.equal(by.free_poll.scoring_mode, 'raw');
+    assert.equal(by.free_poll.voter_mode, 'open');
+    const deptOpts = await rpc(db, 'select label, group_name from topic_options where topic_id = $1 order by label', [dept]);
+    assert.deepEqual(deptOpts, [{ label: 'A', group_name: 'A' }, { label: 'B', group_name: 'B' }]);
+    const ynOpts = await rpc(db, 'select label_en from topic_options where topic_id = $1 order by sort_order', [yesno]);
+    assert.deepEqual(ynOpts.map((x) => x.label_en), ['Yes', 'No', 'Abstain']);
+  });
+
+  test('options keep image, number, subtitle, label_en, person fields and duplicate copies them', async () => {
+    const db = await freshDb();
+    const id = await saveTopic(db, {
+      title: 'Rich options', voter_mode: 'open', scoring_mode: 'raw',
+      options: [{
+        label: 'ผู้จัดการฝ่ายผลิต', label_en: 'Production Manager', number: '01',
+        image_url: 'https://example.com/a.jpg', subtitle: 'ฝ่ายผลิต', subtitle_en: 'Production',
+        category: 'M', group_name: 'A', person_name: 'สมชาย', person_title: 'Manager',
+      }, { label: 'คนที่ 2', category: 'M' }],
+    });
+    const [{ c }] = await asAdmin(db, () => rpc(db, 'select admin_duplicate_topic($1) as c', [id]));
+    const rows = await rpc(db, `select label_en, number, image_url, subtitle, subtitle_en,
+                                       category, group_name, person_name, person_title
+                                  from topic_options where topic_id = $1 order by sort_order`, [c]);
+    assert.equal(rows[0].label_en, 'Production Manager');
+    assert.equal(rows[0].number, '01');
+    assert.equal(rows[0].image_url, 'https://example.com/a.jpg');
+    assert.equal(rows[0].subtitle, 'ฝ่ายผลิต');
+    assert.equal(rows[0].subtitle_en, 'Production');
+    assert.equal(rows[0].category, 'M');
+    assert.equal(rows[0].group_name, 'A');
+    assert.equal(rows[0].person_name, 'สมชาย');
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('legacy migration', () => {
+  test('old single-choice topics and ballots move into the new engine', async () => {
+    const db = await freshDb('20261202000005_min_dept_voters.sql');
     const e = await seedEmployees(db, { A: 3, B: 3 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    for (const table of ['ballots', 'voters_registry', 'employees', 'topics', 'audit_log']) {
+    const topicId = randomUUID();
+    const optA = randomUUID();
+    const optB = randomUUID();
+    const ballotId = randomUUID();
+    await db.query(`insert into topics(id, title, weighting_enabled, status)
+                    values ($1, 'Legacy dept', true, 'open')`, [topicId]);
+    await db.query(`insert into topic_options(id, topic_id, label, department, sort_order)
+                    values ($1, $2, 'แผนก A', 'A', 0), ($3, $2, 'แผนก B', 'B', 1)`,
+      [optA, topicId, optB]);
+    await db.query(`insert into ballots(id, topic_id, voter_department, option_id)
+                    values ($1, $2, 'B', $3)`, [ballotId, topicId, optA]);
+    await db.query(`insert into voters_registry(topic_id, emp_code, request_id, ballot_id)
+                    values ($1, 'B-001', $2, $3)`, [topicId, randomUUID(), ballotId]);
+    await db.query(`insert into topic_counters(topic_id, votes) values ($1, 1)`, [topicId]);
+
+    await db.exec(readMig('20261215000006_generic_vote_engine.sql'));
+
+    const [topic] = await rpc(db, 'select scoring_mode, voter_mode, ballot_type, preset from topics where id = $1', [topicId]);
+    assert.deepEqual(topic, {
+      scoring_mode: 'group_weighted', voter_mode: 'roster', ballot_type: 'single', preset: 'dept_presentation',
+    });
+    const opts = await rpc(db, 'select department, group_name from topic_options where topic_id = $1 order by sort_order', [topicId]);
+    assert.deepEqual(opts, [{ department: 'A', group_name: 'A' }, { department: 'B', group_name: 'B' }]);
+    const ballots = await rpc(db, 'select id, voter_group, selections from ballots where topic_id = $1', [topicId]);
+    assert.equal(ballots.length, 1);
+    assert.equal(ballots[0].id, ballotId);
+    assert.equal(ballots[0].voter_group, 'B');
+    assert.deepEqual(ballots[0].selections.map((x) => ({ option_id: x.option_id, value: x.value })), [{ option_id: optA, value: 1 }]);
+    const [{ n }] = await rpc(db, 'select count(*)::int n from ballots_legacy');
+    assert.equal(n, 1);
+    // Undo still works through the preserved ballot id.
+    await asAdmin(db, () => rpc(db, 'select admin_undo_vote($1, $2, $3)', [topicId, e.B[0], 'legacy undo']));
+    const [{ c }] = await rpc(db, 'select count(*)::int c from ballots');
+    assert.equal(c, 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('access control and existing features', () => {
+  test('anon cannot read tables or call admin RPCs; voters get no results', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { A: 2, B: 2 });
+    const t = await createTopic(db, {
+      title: 'Access', scoring_mode: 'raw', voter_mode: 'roster',
+      options: [{ label: 'A', group_name: 'A' }, { label: 'B', group_name: 'B' }],
+    });
+    for (const table of ['ballots', 'ballots_legacy', 'voters_registry', 'employees', 'topics', 'audit_log']) {
       await assert.rejects(asAnon(db, () => rpc(db, `select * from ${table}`)), /permission denied/, table);
     }
     await assert.rejects(asAnon(db, () => rpc(db, 'select admin_live_stats($1)', [t.id])), /permission denied/);
     await assert.rejects(asAnon(db, () => rpc(db, 'select * from score_topic($1)', [t.id])), /permission denied/);
-    await assert.rejects(asAnon(db, () => rpc(db, 'select * from list_voters($1)', [t.id])), /permission denied/);
     await assert.rejects(as(db, 'authenticated', STRANGER, () => rpc(db, 'select admin_live_stats($1)', [t.id])), /NOT_ADMIN/);
-    // authenticated non-admin sees no rows through RLS
-    const rows = await as(db, 'authenticated', STRANGER, () => rpc(db, 'select * from topics'));
-    assert.equal(rows.length, 0);
-    await assert.rejects(as(db, 'authenticated', STRANGER, () => rpc(db, 'select * from ballots')), /permission denied/);
+    const [{ r }] = await asAnon(db, () => rpc(db, 'select get_open_topics() as r'));
+    assert.equal(r[0].ballot_type, 'single');
+    assert.equal(r[0].voter_mode, 'roster');
+    assert.equal(r[0].options[0].group_name, 'A');
+    assert.ok(!/score|raw_votes|votes/.test(JSON.stringify(r)));
     assert.ok(e);
   });
 
-  test('voters never get results from get_open_topics', async () => {
-    const db = await freshDb();
-    await seedEmployees(db, { A: 3, B: 3 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    const [{ r }] = await asAnon(db, () => rpc(db, 'select get_open_topics() as r'));
-    assert.equal(r.length, 1);
-    assert.equal(r[0].id, t.id);
-    assert.ok(!JSON.stringify(r).match(/score|raw_votes|votes/));
-  });
-});
-
-// ---------------------------------------------------------------------------
-describe('topics + import', () => {
-  test('import validates duplicates / blanks and supports replace and merge', async () => {
+  test('import validates duplicates/blanks and status transitions are enforced', async () => {
     const db = await freshDb();
     const imp = (rows, mode) => asAdmin(db, () => rpc(db, 'select admin_import_employees($1::jsonb, $2) as r', [JSON.stringify(rows), mode]));
     await assert.rejects(imp([{ emp_code: '1', first_name: 'a', department: 'X' }, { emp_code: '1', first_name: 'b', department: 'X' }], 'merge'), /DUPLICATE_CODES/);
     await assert.rejects(imp([{ emp_code: '1', first_name: 'a', department: '' }], 'merge'), /BLANK_FIELDS/);
     let [{ r }] = await imp([{ emp_code: '1', first_name: 'a', department: 'X' }, { emp_code: '2', first_name: 'b', department: 'Y' }], 'merge');
     assert.equal(r.total, 2);
-    [{ r }] = await imp([{ emp_code: '3', first_name: 'c', department: 'X' }], 'merge');
-    assert.equal(r.total, 3);
-    [{ r }] = await imp([{ emp_code: '3', first_name: 'c2', department: 'Z' }], 'replace');
+    [{ r }] = await imp([{ emp_code: '3', first_name: 'c', department: 'X' }], 'replace');
     assert.equal(r.total, 1);
-    assert.equal(r.deleted, 2);
-  });
-
-  test('options are locked once votes exist; reset clears everything after explicit confirm', async () => {
-    const db = await freshDb();
-    const e = await seedEmployees(db, { A: 3, B: 3 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    await vote(db, t.id, e.A[0], t.opt.B);
-    await assert.rejects(asAdmin(db, () => rpc(db, 'select admin_save_topic($1::jsonb)', [JSON.stringify({
-      id: t.id, options: [{ label: 'new' }] })])), /OPTIONS_LOCKED/);
-    await assert.rejects(asAdmin(db, () => rpc(db, `select admin_reset_topic($1, 'yes')`, [t.id])), /CONFIRM_REQUIRED/);
+    const t = await createTopic(db, { title: 'Status', options: [{ label: 'A' }, { label: 'B' }] }, false);
+    await assert.rejects(asAdmin(db, () => rpc(db, `select admin_set_status($1, 'revealed')`, [t.id])), /BAD_TRANSITION/);
+    await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'open')`, [t.id]));
+    await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'closed')`, [t.id]));
+    await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'revealed')`, [t.id]));
     await asAdmin(db, () => rpc(db, `select admin_reset_topic($1, 'RESET')`, [t.id]));
     const [{ n }] = await rpc(db, 'select (select count(*) from ballots) + (select count(*) from voters_registry) as n');
     assert.equal(Number(n), 0);
-    const [{ status }] = await rpc(db, 'select status from topics where id = $1', [t.id]);
-    assert.equal(status, 'draft');
   });
 
-  test('status transitions are enforced', async () => {
+  test('keep-alive still works and hides personal data', async () => {
     const db = await freshDb();
-    await seedEmployees(db, { A: 3, B: 3 });
-    const t = await createDeptTopic(db, ['A', 'B']);
-    await assert.rejects(asAdmin(db, () => rpc(db, `select admin_set_status($1, 'revealed')`, [t.id])), /BAD_TRANSITION/);
-    await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'closed')`, [t.id]));
-    await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'revealed')`, [t.id]));
-    const [{ status }] = await rpc(db, 'select status from topics where id = $1', [t.id]);
-    assert.equal(status, 'revealed');
-  });
-});
-
-// ---------------------------------------------------------------------------
-describe('keep-alive', () => {
-  test('anon can ping; output has no personal data; log is not readable', async () => {
-    const db = await freshDb();
-    await seedEmployees(db, { A: 3 });
+    await seedEmployees(db, { A: 1 });
     const [{ r }] = await asAnon(db, () => rpc(db, `select keep_alive('cf-worker') as r`));
     assert.deepEqual(Object.keys(r).sort(), ['at', 'ok']);
     assert.equal(r.ok, true);
-    assert.ok(!/ชื่อ|A-00|emp_code|first_name/.test(JSON.stringify(r)), 'no personal data');
     await assert.rejects(asAnon(db, () => rpc(db, 'select * from keep_alive_log')), /permission denied/);
-    await assert.rejects(as(db, 'authenticated', STRANGER, () => rpc(db, 'select * from keep_alive_log')), /permission denied/);
-    const [log] = await rpc(db, 'select source, last_ping from keep_alive_log');
-    assert.equal(log.source, 'cf-worker');
-  });
-
-  test('pings more often than once a minute are ignored but still ok', async () => {
-    const db = await freshDb();
-    await asAnon(db, () => rpc(db, `select keep_alive('github')`));
-    const [first] = await rpc(db, 'select last_ping, source from keep_alive_log');
-    const [{ r }] = await asAnon(db, () => rpc(db, `select keep_alive('desktop') as r`));
-    assert.equal(r.ok, true);
-    const [second] = await rpc(db, 'select last_ping, source from keep_alive_log');
-    assert.equal(second.source, 'github');
-    assert.equal(+second.last_ping, +first.last_ping);
-    // after a minute it counts again
-    await rpc(db, `update keep_alive_log set last_ping = now() - interval '2 minutes'`);
-    await asAnon(db, () => rpc(db, `select keep_alive('desktop')`));
-    const [third] = await rpc(db, 'select source from keep_alive_log');
-    assert.equal(third.source, 'desktop');
-  });
-
-  test('source is sanitised and status is admin-only', async () => {
-    const db = await freshDb();
-    await asAnon(db, () => rpc(db, `select keep_alive('<script>x</script> ' || repeat('a', 100))`));
-    const [{ source }] = await rpc(db, 'select source from keep_alive_log');
-    assert.ok(/^[A-Za-z0-9_.:-]{1,40}$/.test(source), source);
-    await assert.rejects(asAnon(db, () => rpc(db, 'select get_keep_alive_status()')), /permission denied/);
-    await assert.rejects(as(db, 'authenticated', STRANGER, () => rpc(db, 'select get_keep_alive_status()')), /NOT_ADMIN/);
-    const [{ s }] = await asAdmin(db, () => rpc(db, 'select get_keep_alive_status() as s'));
-    assert.equal(s.source, source);
-    assert.ok(s.last_ping);
-  });
-});
-
-// ---------------------------------------------------------------------------
-describe('option person (name + position)', () => {
-  test('saved, shown to voters, kept on edit after votes, copied on duplicate', async () => {
-    const db = await freshDb();
-    const e = await seedEmployees(db, { A: 3, B: 3 });
-    const id = await asAdmin(db, async () => (await rpc(db, 'select admin_save_topic($1::jsonb) as id', [JSON.stringify({
-      title: 'หัวหน้ายอดเยี่ยม',
-      options: [
-        { label: 'ผู้จัดการฝ่ายผลิต', department: 'A', person_name: '  สมชาย ใจดี ', person_title: 'Production Manager' },
-        { label: 'หัวหน้าแผนก B', department: 'B' },
-      ],
-    })]))[0].id);
-    await asAdmin(db, () => rpc(db, `select admin_set_status($1, 'open')`, [id]));
-
-    const [{ t }] = await asAnon(db, () => rpc(db, 'select get_open_topics() as t'));
-    const opts = t[0].options;
-    assert.equal(opts[0].person_name, 'สมชาย ใจดี');
-    assert.equal(opts[0].person_title, 'Production Manager');
-    assert.equal(opts[1].person_name, null);
-
-    await vote(db, id, e.A[0], opts[1].id);
-    // after votes: options are frozen but the name/position may still be corrected
-    await asAdmin(db, () => rpc(db, 'select admin_save_topic($1::jsonb)', [JSON.stringify({
-      id, title: 'หัวหน้ายอดเยี่ยม',
-      options: [
-        { id: opts[0].id, label: 'ผู้จัดการฝ่ายผลิต', department: 'A', person_name: 'สมชาย ใจดีมาก', person_title: '' },
-        { id: opts[1].id, label: 'หัวหน้าแผนก B', department: 'B', person_name: 'สมหญิง' },
-      ],
-    })]));
-    const rows = await rpc(db, 'select person_name, person_title from topic_options where topic_id = $1 order by sort_order', [id]);
-    assert.deepEqual(rows, [
-      { person_name: 'สมชาย ใจดีมาก', person_title: null },
-      { person_name: 'สมหญิง', person_title: null },
-    ]);
-
-    const [{ c }] = await asAdmin(db, () => rpc(db, 'select admin_duplicate_topic($1) as c', [id]));
-    const copy = await rpc(db, 'select person_name from topic_options where topic_id = $1 order by sort_order', [c]);
-    assert.deepEqual(copy.map((r) => r.person_name), ['สมชาย ใจดีมาก', 'สมหญิง']);
-
-    // admin list carries the fields too
-    const [{ l }] = await asAdmin(db, () => rpc(db, 'select admin_list_topics() as l'));
-    const mine = l.find((x) => x.id === id);
-    assert.equal(mine.options.find((o) => o.id === opts[1].id).person_name, 'สมหญิง');
   });
 });

@@ -9,7 +9,7 @@ const A = {
   topics: [], topicId: localStorage.getItem('kcs-topic') || null, stats: null, depts: [],
   realtime: false, channel: null, pollTimer: null, refreshTimer: null,
   chart: null, display: { open: false, mode: 'idle', nonce: 0 }, qr: null,
-  importData: null, editing: null,
+  importData: null, editing: null, liveCat: '__all__',
 };
 const t = (k, ...a) => { const v = STR[A.lang][k] ?? STR.th[k] ?? k; return typeof v === 'function' ? v(...a) : v; };
 const $ = (s, el = document) => el.querySelector(s);
@@ -259,12 +259,19 @@ async function pushDisplay() {
   const state = {
     lang: A.lang, mode, nonce: A.display.nonce,
     topic: tp && { id: tp.id, title: tp.title, title_en: tp.title_en, description: tp.description, description_en: tp.description_en, status: tp.status,
-      weighting_enabled: tp.weighting_enabled, self_vote_weight: tp.self_vote_weight, min_turnout_pct: tp.min_turnout_pct, min_dept_voters: tp.min_dept_voters, exclude_low_turnout: tp.exclude_low_turnout },
-    voted: s ? s.voted : 0, eligible: s ? s.eligible : 0,
+      ballot_type: tp.ballot_type, ballot_config: tp.ballot_config, scoring_mode: tp.scoring_mode,
+      block_self_group: tp.block_self_group, voter_mode: tp.voter_mode, preset: tp.preset,
+      min_turnout_pct: tp.min_turnout_pct, exclude_low_turnout: tp.exclude_low_turnout },
+    voted: s ? s.voted : 0, eligible: s && tp && tp.voter_mode !== 'open' ? s.eligible : null,
     voterUrl: A.cfg?.voterUrl || '', qr: A.qr,
+    categories: s?.categories || [],
     // results leave this window ONLY after the topic is revealed
-    results: revealed && s ? s.scores.map((x) => ({ id: x.option_id, label: x.label, label_en: x.label_en, ...personOf(tp, x.option_id), score: x.score, raw: x.raw_votes, rank: x.rank, tie: x.is_tie && Number(x.score) > 0, position: x.position })) : null,
-    weighted: tp ? tp.weighting_enabled : true,
+    results: revealed && s ? s.scores.map((x) => ({ id: x.option_id, label: x.label, label_en: x.label_en,
+      number: x.number, subtitle: x.subtitle, subtitle_en: x.subtitle_en, image_url: x.image_url,
+      category: x.category, group_name: x.group_name, ...personOf(tp, x.option_id),
+      score: x.score, pct: x.pct, avg: x.avg, raw: x.raw_votes, raw_votes: x.raw_votes, raw_points: x.raw_points,
+      rank: x.rank, tie: x.is_tie && Number(x.score) > 0, position: x.position })) : null,
+    weighted: tp ? tp.scoring_mode === 'group_weighted' : false,
   };
   window.kcs.display.send(state);
 }
@@ -305,16 +312,16 @@ function viewLive() {
   <div class="card"><div class="row" id="ctl"></div><div class="small muted" id="window" style="margin-top:8px"></div></div></div>
   <div class="kpis">
     <div class="card kpi"><h3>${t('voted')}</h3><div class="big" id="kVoted">0</div><div class="bar"><i id="kBar" style="width:0"></i></div></div>
-    <div class="card kpi"><h3>${t('turnout')}</h3><div class="big" id="kPct">0%</div></div>
+    <div class="card kpi"><h3>${t('turnout')}</h3><div class="big" id="kPct">0%</div><div class="small muted" id="kTurnoutHint"></div></div>
   </div>
   <div class="card display-ctl" style="margin-bottom:16px"><div class="row"><h2 style="margin:0">${t('display')}</h2><span class="small muted" id="dispHint"></span><span class="spacer"></span><span class="row" id="dispBtns"></span></div><div class="modes" id="modes"></div></div>
   <div class="grid g-live">
-    <div class="card"><h2 id="chartTitle"></h2><div class="chart" id="chart"><div class="chart-empty" id="chartEmpty">—</div></div></div>
+    <div class="card"><h2 id="chartTitle"></h2><div class="row small" id="liveCats" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"></div><div class="chart" id="chart"><div class="chart-empty" id="chartEmpty">—</div></div></div>
     <div class="card"><div class="row"><h2 style="margin:0">${t('ranking')}</h2><span class="small muted" id="tieHint"></span></div>
-      <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>${t('rank')}</th><th>${t('option')}</th><th class="num">${t('score')}</th><th class="num">${t('rawVotes')}</th><th></th></tr></thead><tbody id="rankBody"></tbody></table></div></div>
+      <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>${t('rank')}</th><th>${t('option')}</th><th class="num">${t('score')}</th><th class="num" id="pctHead">${t('pct')}</th><th class="num" id="rawHead">${t('rawPoints')}</th><th class="num" id="votesHead">${t('rawVotes')}</th><th class="num" id="avgHead">${t('avgStars')}</th><th></th></tr></thead><tbody id="rankBody"></tbody></table></div></div>
   </div>
   <div class="grid g2" style="margin-top:16px">
-    <div class="card"><h2>${t('turnout')}</h2><div class="tablewrap"><table><thead><tr><th>${t('department')}</th><th class="num">${t('headcount')}</th><th class="num">${t('votedCol')}</th><th class="num">%</th><th></th><th></th></tr></thead><tbody id="toBody"></tbody></table></div></div>
+    <div class="card"><h2>${t('turnout')}</h2><div class="tablewrap"><table><thead><tr><th>${t('group')}</th><th class="num">${t('headcount')}</th><th class="num">${t('votedCol')}</th><th class="num">%</th><th></th><th></th></tr></thead><tbody id="toBody"></tbody></table></div></div>
     <div class="card rules" id="rulesCard"></div>
   </div>`;
   setRt($('#rt'));
@@ -356,48 +363,83 @@ function updateLive() {
   $('#dispHint').textContent = st !== 'revealed' ? t('revealOnlyAfter') : '';
 
   if (!s) return;
-  $('#kVoted').innerHTML = `${s.voted} <small>/ ${s.eligible}</small>`;
-  const pct = s.eligible ? (s.voted / s.eligible) * 100 : 0;
+  const openPoll = tp.voter_mode === 'open';
+  $('#kVoted').innerHTML = openPoll ? `${s.voted}` : `${s.voted} <small>/ ${s.eligible}</small>`;
+  const pct = !openPoll && s.eligible ? (s.voted / s.eligible) * 100 : 0;
   $('#kBar').style.width = `${pct.toFixed(1)}%`;
-  $('#kPct').textContent = `${pct.toFixed(1)}%`;
+  $('#kPct').textContent = openPoll ? '—' : `${pct.toFixed(1)}%`;
+  $('#kTurnoutHint').textContent = openPoll ? t('openNoTurnout') : '';
 
-  $('#chartTitle').textContent = tp.weighting_enabled ? t('liveChart') : t('liveChartRaw');
-  const items = s.scores.map((x) => ({ id: x.option_id, label: oLabel(x), value: Number(x.score), tie: x.is_tie && Number(x.score) > 0, sub: tp.weighting_enabled ? `${x.raw_votes} ${t('votesUnit')}` : '' }));
+  const catKey = (c) => (c == null || c === '' ? '__default__' : c);
+  const catLabel = (c) => c || t('general');
+  const weighted = tp.scoring_mode === 'group_weighted';
+  const type = tp.ballot_type || 'single';
+  const cats = s.categories && s.categories.length ? s.categories : [{ name: null }];
+  if (!cats.some((c) => catKey(c.name) === A.liveCat)) A.liveCat = catKey(cats[0].name);
+  const curCat = cats.find((c) => catKey(c.name) === A.liveCat) || cats[0];
+  const curScores = s.scores.filter((x) => catKey(x.category) === catKey(curCat.name));
+  if (put($('#liveCats'), cats.length > 1 ? cats.map((c) => `<button class="btn ghost sm ${catKey(c.name) === catKey(curCat.name) ? 'active' : ''}" data-cat="${esc(catKey(c.name))}">${esc(catLabel(c.name))}</button>`).join('') : '')) {
+    $$('#liveCats [data-cat]').forEach((b) => { b.onclick = () => { A.liveCat = b.dataset.cat; updateLive(); }; });
+  }
+  $('#chartTitle').textContent = `${weighted ? t('liveChart') : t('liveChartRaw')}${cats.length > 1 || curCat.name ? ` · ${catLabel(curCat.name)}` : ''}`;
+  const items = curScores.map((x) => {
+    const grp = x.group_name ? ` · ${t('groupVoted')} ${x.group_voted}/${x.group_headcount}` : '';
+    return { id: x.option_id, label: x.number ? `${x.number}. ${oLabel(x)}` : oLabel(x), value: Number(x.score),
+      tie: x.is_tie && Number(x.score) > 0,
+      sub: `${x.pct == null ? '—' : Number(x.pct).toFixed(1) + '%'}${weighted ? grp : ''}` };
+  });
   $('#chartEmpty').hidden = items.length > 0;
   if (A.chart) A.chart.setData(items);
 
-  const anyTie = s.scores.some((x) => x.is_tie && Number(x.score) > 0);
+  $('#pctHead').textContent = t('pct');
+  $('#rawHead').textContent = t('rawPoints');
+  $('#votesHead').textContent = t('rawVotes');
+  $('#avgHead').textContent = type === 'stars' ? t('avgStars') : t('avg');
+  const anyTie = curScores.some((x) => x.is_tie && Number(x.score) > 0);
   $('#tieHint').textContent = anyTie ? `⚠ ${t('tieHint')}` : '';
   const isTie = (x) => x.is_tie && Number(x.score) > 0;
-  if (put($('#rankBody'), s.scores.map((x, i) => `<tr class="${isTie(x) ? 'tie' : ''} ${i === 0 ? 'first' : ''}">
-    <td><span class="rankno r${x.rank}">${x.rank}</span></td><td>${esc(oLabel(x))}${isTie(x) ? ` <span class="badge warn">${t('tie')}</span>` : ''}${personText(personOf(tp, x.option_id)) ? `<div class="small muted">${ic('user')} ${esc(personText(personOf(tp, x.option_id)))}</div>` : ''}</td>
-    <td class="num">${tp.weighting_enabled ? Number(x.score).toFixed(4) : x.score}</td><td class="num">${x.raw_votes}</td>
-    <td>${isTie(x) ? `<button class="btn ghost icon" data-mv="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="up">${ic('up')}</button><button class="btn ghost icon" data-mv="1" data-i="${i}" ${i === s.scores.length - 1 ? 'disabled' : ''} aria-label="down">${ic('down')}</button>` : ''}</td></tr>`).join(''))) $$('#rankBody [data-mv]').forEach((b) => { b.onclick = () => moveTie(Number(b.dataset.i), Number(b.dataset.mv)); });
+  const localIndex = (x) => curScores.indexOf(x);
+  if (put($('#rankBody'), curScores.map((x, i) => {
+    const gi = s.scores.indexOf(x);
+    const grp = x.group_name ? `<div class="small muted">${ic('users')} ${esc(x.group_name)} · ${t('groupVoted')} ${x.group_voted}/${x.group_headcount}</div>` : '';
+    const rawVal = ['ranked', 'stars'].includes(type) ? x.raw_points : x.raw_votes;
+    const avgVal = type === 'stars' && x.avg != null ? Number(x.avg).toFixed(2) : '—';
+    return `<tr class="${isTie(x) ? 'tie' : ''} ${i === 0 ? 'first' : ''}">
+    <td><span class="rankno r${x.rank}">${x.rank}</span></td><td>${x.number ? `<span class="mono muted">${esc(x.number)}</span> ` : ''}${esc(oLabel(x))}${isTie(x) ? ` <span class="badge warn">${t('tie')}</span>` : ''}${x.subtitle ? `<div class="small muted">${esc((A.lang === 'en' && x.subtitle_en) || x.subtitle)}</div>` : ''}${grp}${personText(personOf(tp, x.option_id)) ? `<div class="small muted">${ic('user')} ${esc(personText(personOf(tp, x.option_id)))}</div>` : ''}</td>
+    <td class="num">${weighted ? Number(x.score).toFixed(4) : x.score}</td><td class="num">${x.pct == null ? '—' : Number(x.pct).toFixed(2) + '%'}</td><td class="num">${rawVal}</td><td class="num">${x.raw_votes}</td><td class="num">${avgVal}</td>
+    <td>${isTie(x) ? `<button class="btn ghost icon" data-mv="-1" data-i="${gi}" ${localIndex(x) === 0 ? 'disabled' : ''} aria-label="up">${ic('up')}</button><button class="btn ghost icon" data-mv="1" data-i="${gi}" ${localIndex(x) === curScores.length - 1 ? 'disabled' : ''} aria-label="down">${ic('down')}</button>` : ''}</td></tr>`;
+  }).join(''))) $$('#rankBody [data-mv]').forEach((b) => { b.onclick = () => moveTie(Number(b.dataset.i), Number(b.dataset.mv)); });
 
-  if (put($('#toBody'), s.turnout.map((d) => `<tr class="${d.low_turnout ? 'low' : ''}">
-    <td>${esc(d.department)}</td><td class="num">${d.headcount}</td><td class="num">${d.voted}</td><td class="num">${d.turnout_pct ?? '—'}</td>
+  const turnoutRows = s.turnout.length ? s.turnout.map((d) => `<tr class="${d.low_turnout ? 'low' : ''}">
+    <td>${esc(d.group_name)}</td><td class="num">${d.headcount}</td><td class="num">${d.voted}</td><td class="num">${d.turnout_pct ?? '—'}</td>
     <td>${d.low_turnout ? `<span class="badge warn">${ic('warn')}${t('lowTurnout')}</span>` : ''}</td>
-    <td>${d.low_turnout && tp.weighting_enabled && tp.exclude_low_turnout
+    <td>${d.low_turnout && weighted && tp.exclude_low_turnout
       ? (st === 'open'
           ? `<span class="small muted" title="${t('whyToggleLocked')}">${d.excluded ? t('excluded') : t('included')}</span>`
-          : `<button class="btn ${d.excluded ? 'ghost' : 'danger'} sm" data-dept="${esc(d.department)}">${d.excluded ? t('include') : t('exclude')}</button> <span class="small muted">${d.excluded ? t('excluded') : t('included')}</span>`)
-      : ''}</td></tr>`).join(''))) $$('#toBody button[data-dept]').forEach((b) => { b.onclick = () => toggleInclude(b.dataset.dept); });
+          : `<button class="btn ${d.excluded ? 'ghost' : 'danger'} sm" data-group="${esc(d.group_name)}">${d.excluded ? t('include') : t('exclude')}</button> <span class="small muted">${d.excluded ? t('excluded') : t('included')}</span>`)
+      : ''}</td></tr>`).join('')
+    : `<tr><td colspan="6" class="muted">${openPoll ? t('openNoTurnout') : '—'}</td></tr>`;
+  if (put($('#toBody'), turnoutRows)) $$('#toBody button[data-group]').forEach((b) => { b.onclick = () => toggleInclude(b.dataset.group); });
 
   const r = rulesText(tp, A.lang);
   put($('#rulesCard'), `<h2>${esc(r.title)}</h2><ol>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`);
 }
 
-async function moveTie(i, dir) {
-  const order = A.stats.scores.map((x) => x.option_id);
-  const j = i + dir;
-  if (j < 0 || j >= order.length) return;
-  [order[i], order[j]] = [order[j], order[i]];
+async function moveTie(gi, dir) {
+  const scores = A.stats.scores;
+  const order = scores.map((x) => x.option_id);
+  const cat = scores[gi].category;
+  const same = order.map((_, idx) => idx).filter((idx) => scores[idx].category === cat);
+  const pos = same.indexOf(gi);
+  const other = same[pos + dir];
+  if (pos < 0 || other == null) return;
+  [order[gi], order[other]] = [order[other], order[gi]];
   try { await rpc('admin_set_tiebreak', { p_topic: A.topicId, p_order: order }); await refreshStats(); } catch (e) { fail(e); }
 }
-async function toggleInclude(dept) {
+async function toggleInclude(group) {
   const tp = topic();
   const set = new Set(tp.low_turnout_included || []);
-  set.has(dept) ? set.delete(dept) : set.add(dept);
+  set.has(group) ? set.delete(group) : set.add(group);
   try { await rpc('admin_set_low_turnout_included', { p_topic: A.topicId, p_departments: [...set] }); await loadTopics(); await refreshStats(); } catch (e) { fail(e); }
 }
 
@@ -439,21 +481,44 @@ async function control(action) {
 function exportData() {
   const tp = topic(); const s = A.stats;
   const r = rulesText(tp, A.lang);
+  const weighted = tp.scoring_mode === 'group_weighted';
+  const type = tp.ballot_type || 'single';
+  const cats = s.categories && s.categories.length ? s.categories : [{ name: null }];
+  const catLabel = (c) => c || t('general');
   const L = A.lang === 'th'
     ? { ranking: 'อันดับ', turnout: 'อัตรามาโหวต', rules: 'กติกา', exported: 'ส่งออกเมื่อ', voted: 'โหวตแล้ว', method: 'วิธีคิดคะแนน', tie: 'เสมอ',
-      rankCols: ['อันดับ', 'ตัวเลือก', 'แผนก', 'คะแนน', 'เสียงดิบ', 'เสมอ'], turnoutCols: ['แผนก', 'พนักงาน', 'มาโหวต', 'อัตรา', 'มาโหวตน้อย', 'ไม่นับ'],
-      weightedName: 'ถ่วงน้ำหนักตามแผนก', rawName: '1 คน 1 เสียง', params: 'พารามิเตอร์', selfW: 'น้ำหนักโหวตแผนกตัวเอง', minT: 'อัตรามาโหวตขั้นต่ำ', minD: 'ผู้โหวตขั้นต่ำต่อแผนก (เพื่อได้ครบ 1 คะแนน)', excl: 'ไม่นับแผนกที่มาโหวตน้อย', yes: 'ใช่', no: 'ไม่', status: 'สถานะ', page: 'รายงานผลการโหวต' }
+      rankCols: ['อันดับ', 'หมายเลข', 'ตัวเลือก', 'คำบรรยาย', 'กลุ่ม', 'คะแนน', '%', 'คะแนนดิบ', 'เสียง', 'เฉลี่ย', 'เสมอ'],
+      turnoutCols: ['กลุ่ม', 'พนักงาน', 'มาโหวต', 'อัตรา', 'มาโหวตน้อย', 'ไม่นับ'],
+      weightedName: 'ถ่วงน้ำหนักตามกลุ่ม', rawName: '1 คน 1 เสียง', params: 'พารามิเตอร์',
+      voteType: 'ประเภทบัตร', methodL: 'วิธีคิดคะแนน', blockSelf: 'ห้ามเลือกกลุ่มตัวเอง', minT: 'อัตรามาโหวตขั้นต่ำ', excl: 'ไม่นับกลุ่มที่มาโหวตน้อย',
+      yes: 'ใช่', no: 'ไม่', status: 'สถานะ', page: 'รายงานผลการโหวต' }
     : { ranking: 'Ranking', turnout: 'Turnout', rules: 'Rules', exported: 'Exported', voted: 'Voted', method: 'Method', tie: 'Tie',
-      rankCols: ['Rank', 'Option', 'Department', 'Score', 'Raw votes', 'Tie'], turnoutCols: ['Department', 'Staff', 'Voted', 'Rate', 'Low turnout', 'Excluded'],
-      weightedName: 'Department-weighted', rawName: 'One person one vote', params: 'Parameters', selfW: 'Own-department weight', minT: 'Minimum turnout', minD: 'Voters per department for a full point', excl: 'Exclude low turnout', yes: 'Yes', no: 'No', status: 'Status', page: 'Voting results report' };
+      rankCols: ['Rank', 'No.', 'Option', 'Subtitle', 'Group', 'Score', '%', 'Raw points', 'Votes', 'Average', 'Tie'],
+      turnoutCols: ['Group', 'Staff', 'Voted', 'Rate', 'Low turnout', 'Excluded'],
+      weightedName: 'Group-weighted', rawName: 'One person one vote', params: 'Parameters',
+      voteType: 'Ballot type', methodL: 'Scoring method', blockSelf: 'Block own group', minT: 'Minimum turnout', excl: 'Exclude low turnout',
+      yes: 'Yes', no: 'No', status: 'Status', page: 'Voting results report' };
+  const mapScore = (x) => ({
+    rank: x.rank, number: x.number || '', label: oLabel(x), subtitle: (A.lang === 'en' && x.subtitle_en) || x.subtitle || '',
+    person: personText(personOf(tp, x.option_id)), group_name: x.group_name || '', image_url: x.image_url || '',
+    category: x.category || '', score: x.score, pct: x.pct, raw_votes: x.raw_votes, raw_points: x.raw_points,
+    avg: type === 'stars' ? x.avg : null, is_tie: x.is_tie && Number(x.score) > 0,
+  });
+  const categories = cats.map((c) => ({
+    name: c.name || '', label: catLabel(c.name),
+    scores: s.scores.filter((x) => (x.category || '') === (c.name || '')).map(mapScore),
+  }));
+  const params = [[L.voteType, type], [L.methodL, weighted ? L.weightedName : L.rawName],
+    [L.blockSelf, tp.block_self_group ? L.yes : L.no]];
+  if (weighted) params.push([L.minT, `${Number(tp.min_turnout_pct)}%`], [L.excl, tp.exclude_low_turnout ? L.yes : L.no]);
   return {
     lang: A.lang, title: tTitle(tp), description: (A.lang === 'en' && tp.description_en) || tp.description || '',
     status: t('st_' + tp.status), exportedAt: new Date().toLocaleString(A.lang === 'th' ? 'th-TH' : 'en-GB'),
-    voted: s.voted, eligible: s.eligible, weighted: tp.weighting_enabled,
-    method: tp.weighting_enabled ? L.weightedName : L.rawName,
-    params: tp.weighting_enabled ? [[L.selfW, `×${Number(tp.self_vote_weight)}`], [L.minT, `${Number(tp.min_turnout_pct)}%`], [L.minD, Number(tp.min_dept_voters ?? 1)], [L.excl, tp.exclude_low_turnout ? L.yes : L.no]] : [],
-    scores: s.scores.map((x) => ({ rank: x.rank, label: oLabel(x), person: personText(personOf(tp, x.option_id)), department: x.department, score: x.score, raw_votes: x.raw_votes, is_tie: x.is_tie && Number(x.score) > 0 })),
-    turnout: s.turnout, rulesTitle: r.title, rules: r.lines, rulesLines: [r.title, ...r.lines.map((l, i) => `${i + 1}. ${l}`)], labels: L,
+    voted: s.voted, eligible: tp.voter_mode === 'open' ? null : s.eligible, weighted, ballotType: type,
+    method: weighted ? L.weightedName : L.rawName, categories,
+    scores: s.scores.map(mapScore),
+    turnout: s.turnout.map((x) => ({ ...x, group_name: x.group_name || x.department || '' })),
+    rulesTitle: r.title, rules: r.lines, rulesLines: [r.title, ...r.lines.map((l, i) => `${i + 1}. ${l}`)], labels: L,
   };
 }
 
@@ -473,49 +538,87 @@ function drawTopicList() {
     || `<div class="muted">${t('noTopics')}</div>`;
   $$('#tList .topic-item').forEach((el) => { el.onclick = () => editTopic(el.dataset.id); });
 }
+const PRESET_VALUES = {
+  dept_presentation: { ballot_type: 'single', scoring_mode: 'group_weighted', voter_mode: 'roster', block_self_group: false },
+  costume_contest: { ballot_type: 'single', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
+  yes_no: { ballot_type: 'yes_no', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
+  free_poll: { ballot_type: 'single', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
+};
 function editTopic(id) {
   A.editing = id;
   drawTopicList();
-  const tp = id ? A.topics.find((x) => x.id === id) : { title: '', options: [], weighting_enabled: true, self_vote_weight: 0.5, min_turnout_pct: 30, min_dept_voters: 3, exclude_low_turnout: true, allow_undo: true, votes: 0 };
+  const base = { title: '', title_en: '', description: '', description_en: '', options: [], ballot_type: 'single',
+    ballot_config: {}, scoring_mode: 'raw', voter_mode: 'roster', block_self_group: false, preset: '',
+    min_turnout_pct: 30, exclude_low_turnout: true, allow_undo: true, votes: 0, status: 'draft', open_at: null, close_at: null };
+  const found = id ? A.topics.find((x) => x.id === id) : null;
+  const tp = found ? { ...base, ...found, ballot_config: found.ballot_config || {} } : base;
   const locked = tp.votes > 0;
-  const deptOpts = (sel) => `<option value="">${t('none')}</option>${A.depts.map((d) => `<option ${d.department === sel ? 'selected' : ''}>${esc(d.department)}</option>`).join('')}`;
-  const optRow = (o, i) => `<div class="opt-row" data-id="${o.id || ''}"><span class="n">${i + 1}</span>
-    <input type="text" class="oTh" value="${esc(o.label)}" placeholder="${t('labelTh')}"><input type="text" class="oEn" value="${esc(o.label_en || '')}" placeholder="${t('labelEn')}">
-    <select class="oDept">${deptOpts(o.department)}</select>
-    <span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn ghost icon" data-up aria-label="up">${ic('up')}</button><button class="btn ghost icon" data-down aria-label="down">${ic('down')}</button>${locked ? '' : `<button class="btn danger icon" data-del aria-label="delete">${ic('x')}</button>`}</span>
+  const cfg = tp.ballot_config || {};
+  const groups = [...new Set([...(A.depts || []).map((d) => d.department), ...tp.options.map((o) => o.group_name).filter(Boolean)])].sort();
+  const cats = [...new Set(tp.options.map((o) => o.category).filter(Boolean))];
+  const groupOpts = (sel) => `<option value="">${t('none')}</option>${groups.map((g) => `<option value="${esc(g)}" ${g === sel ? 'selected' : ''}>${esc(g)}</option>`).join('')}`;
+  const optRow = (o, i) => `<div class="opt-card" data-id="${o.id || ''}">
+    <div class="opt-card-head"><span class="n">${i + 1}</span><b class="small muted">${t('option')}</b><span class="spacer"></span>
+      <button type="button" class="btn ghost icon" data-up aria-label="up">${ic('up')}</button>
+      <button type="button" class="btn ghost icon" data-down aria-label="down">${ic('down')}</button>
+      ${locked ? '' : `<button type="button" class="btn danger icon" data-del aria-label="delete">${ic('x')}</button>`}</div>
+    <div class="opt-card-grid">
+      <label class="f">${t('number')}<input type="text" class="oNum" maxlength="20" value="${esc(o.number || '')}"></label>
+      <label class="f">${t('labelTh')}<input type="text" class="oTh" value="${esc(o.label || '')}" placeholder="${t('labelTh')}"></label>
+      <label class="f">${t('labelEn')}<input type="text" class="oEn" value="${esc(o.label_en || '')}" placeholder="${t('labelEn')}"></label>
+      <label class="f span2">${t('subtitleTh')}<input type="text" class="oSub" value="${esc(o.subtitle || '')}"></label>
+      <label class="f">${t('subtitleEn')}<input type="text" class="oSubEn" value="${esc(o.subtitle_en || '')}"></label>
+      <label class="f span2">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
+      <label class="f">${t('groupName')}<select class="oGroup" ${locked ? 'disabled' : ''}>${groupOpts(o.group_name || '')}</select></label>
+      <label class="f">${t('category')}<input type="text" class="oCat" list="catList" value="${esc(o.category || '')}" ${locked ? 'disabled' : ''} placeholder="${t('categoryPh')}"></label>
+    </div>
     <div class="opt-person"><span class="pi" aria-hidden="true">${ic('user')}</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div></div>`;
+  const presetOpt = (v) => `<option value="${v}" ${tp.preset === v ? 'selected' : ''}>${t('preset_' + (v || 'custom'))}</option>`;
   $('#tEdit').innerHTML = `<form class="card grid" id="tForm">
+    <datalist id="catList">${cats.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist>
     <div class="row"><h2 style="margin:0">${id ? t('edit') : t('newTopic')}</h2><span class="spacer"></span>
       ${id ? `<button type="button" class="btn ghost sm" id="dupT">${t('duplicate')}</button><button type="button" class="btn danger sm" id="delT" ${tp.status === 'open' ? 'disabled' : ''}>${t('delete')}</button>` : ''}</div>
     <div class="grid g2"><label class="f">${t('titleTh')}<input id="fTitle" type="text" value="${esc(tp.title)}" required></label>
       <label class="f">${t('titleEn')}<input id="fTitleEn" type="text" value="${esc(tp.title_en || '')}"></label>
       <label class="f">${t('descTh')}<textarea id="fDesc">${esc(tp.description || '')}</textarea></label>
       <label class="f">${t('descEn')}<textarea id="fDescEn">${esc(tp.description_en || '')}</textarea></label></div>
+    <fieldset><legend>${t('preset')}</legend>
+      <label class="f">${t('preset')}<select id="fPreset" ${locked ? 'disabled' : ''}>${['', 'dept_presentation', 'costume_contest', 'yes_no', 'free_poll'].map(presetOpt).join('')}</select></label>
+      <div class="hint">${t('presetHint')}</div></fieldset>
+    <fieldset><legend>${t('ballot')}</legend>
+      <div class="grid g3">
+        <label class="f">${t('ballotType')}<select id="fType" ${locked ? 'disabled' : ''}>${['single', 'multi', 'ranked', 'yes_no', 'stars'].map((v) => `<option value="${v}" ${tp.ballot_type === v ? 'selected' : ''}>${t('bt_' + v)}</option>`).join('')}</select></label>
+        <label class="f">${t('voterMode')}<select id="fVoter" ${locked ? 'disabled' : ''}>${['roster', 'open'].map((v) => `<option value="${v}" ${tp.voter_mode === v ? 'selected' : ''}>${t('vm_' + v)}</option>`).join('')}</select></label>
+        <label class="f">${t('scoringMode')}<select id="fScoring" ${locked ? 'disabled' : ''}>${['raw', 'group_weighted'].map((v) => `<option value="${v}" ${tp.scoring_mode === v ? 'selected' : ''}>${t('sm_' + v)}</option>`).join('')}</select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="fBlock" ${tp.block_self_group ? 'checked' : ''} ${locked ? 'disabled' : ''}>${t('blockSelf')}</label>
+      <div class="grid g3">
+        <label class="f">${t('maxChoices')}<input id="fMaxC" type="number" min="1" max="50" value="${Number(cfg.max_choices || 3)}" ${locked ? 'disabled' : ''}></label>
+        <label class="f">${t('rankPoints')}<input id="fRankP" type="text" value="${esc((cfg.rank_points || [3, 2, 1]).join(','))}" ${locked ? 'disabled' : ''}></label>
+        <label class="f">${t('maxStars')}<input id="fMaxS" type="number" min="1" max="10" value="${Number(cfg.max_stars || 5)}" ${locked ? 'disabled' : ''}></label>
+      </div>
+      <div class="hint">${t('configHint')}</div></fieldset>
     <fieldset><legend>${t('options')}</legend>
       ${locked ? `<div class="badge warn">${t('optionsLocked')}</div>` : ''}
-      <div class="opt-row opt-head small muted"><span></span><span>${t('labelTh')}</span><span>${t('labelEn')}</span><span>${t('linkedDept')}</span><span></span></div>
       <div class="hint">${ic('user')} ${t('personHint')}</div>
       <div id="opts" class="grid" style="gap:10px">${tp.options.map(optRow).join('')}</div>
-      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD">${ic('users')}${t('fillDepts')} (${A.depts.length})</button></div>`}
+      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD">${ic('users')}${t('fillGroups')} (${A.depts.length})</button></div>`}
     </fieldset>
     <fieldset><legend>${t('schedule')}</legend><div class="grid g2">
       <label class="f">${t('openAt')}<input id="fOpen" type="datetime-local" value="${toLocalInput(tp.open_at)}"></label>
       <label class="f">${t('closeAt')}<input id="fClose" type="datetime-local" value="${toLocalInput(tp.close_at)}"></label></div>
       <div class="hint">${t('manualHint')}</div></fieldset>
     <fieldset><legend>${t('scoring')}</legend>
-      <label class="check"><input type="checkbox" id="fW" ${tp.weighting_enabled ? 'checked' : ''}>${t('weighting')}</label>
-      <div class="grid g2"><label class="f">${t('selfWeight')}<input id="fSelf" type="number" min="0" max="1" step="0.05" value="${Number(tp.self_vote_weight)}"></label>
-      <label class="f">${t('minTurnout')}<input id="fMin" type="number" min="0" max="100" step="1" value="${Number(tp.min_turnout_pct)}"></label>
-      <label class="f">${t('minDeptVoters')}<input id="fMinD" type="number" min="1" max="100" step="1" value="${Number(tp.min_dept_voters ?? 1)}"></label></div>
-      <div class="hint">${t('minDeptHint')}</div>
+      <div class="grid g2"><label class="f">${t('minTurnout')}<input id="fMin" type="number" min="0" max="100" step="1" value="${Number(tp.min_turnout_pct)}"></label></div>
       <label class="check"><input type="checkbox" id="fEx" ${tp.exclude_low_turnout ? 'checked' : ''}>${t('excludeLow')}</label>
+      <div class="hint">${t('turnoutHint')}</div>
       <label class="check"><input type="checkbox" id="fUndo" ${tp.allow_undo ? 'checked' : ''}>${t('allowUndo')}</label>
       <div class="hint">${ic('lock')} ${t('allowUndoHint')}</div></fieldset>
     <div class="row"><span class="spacer"></span><button class="btn" id="saveT">${t('save')}</button></div></form>`;
 
   const optsEl = $('#opts');
-  const renumber = () => $$('.opt-row .n', optsEl).forEach((n, i) => { n.textContent = i + 1; });
-  const bindRows = () => $$('.opt-row', optsEl).forEach((row) => {
+  const renumber = () => $$('.opt-card .n', optsEl).forEach((n, i) => { n.textContent = i + 1; });
+  const bindRows = () => $$('.opt-card', optsEl).forEach((row) => {
     const up = $('[data-up]', row), down = $('[data-down]', row), del = $('[data-del]', row);
     up.onclick = () => { if (row.previousElementSibling) optsEl.insertBefore(row, row.previousElementSibling); renumber(); };
     down.onclick = () => { if (row.nextElementSibling) optsEl.insertBefore(row.nextElementSibling, row); renumber(); };
@@ -523,11 +626,19 @@ function editTopic(id) {
   });
   bindRows();
   if ($('#addO')) $('#addO').onclick = () => { optsEl.insertAdjacentHTML('beforeend', optRow({ label: '' }, optsEl.children.length)); bindRows(); $$('.oTh', optsEl).at(-1).focus(); };
-  if ($('#fillD')) $('#fillD').onclick = () => {
-    const have = new Set($$('.oDept', optsEl).map((s) => s.value).filter(Boolean));
-    A.depts.filter((d) => !have.has(d.department)).forEach((d) => optsEl.insertAdjacentHTML('beforeend', optRow({ label: d.department, department: d.department }, optsEl.children.length)));
-    $$('.opt-row', optsEl).forEach((r) => { if (!$$('input', r).some((i) => i.value.trim())) r.remove(); });
+  const fillGroups = () => {
+    const have = new Set($$('.oGroup', optsEl).map((s) => s.value).filter(Boolean));
+    groups.filter((g) => !have.has(g)).forEach((g) => optsEl.insertAdjacentHTML('beforeend', optRow({ label: g, group_name: g }, optsEl.children.length)));
+    $$('.opt-card', optsEl).forEach((r) => { if (!$$('.oTh, .oEn, .oNum, .oImg', r).some((i) => i.value.trim())) r.remove(); });
     renumber(); bindRows();
+  };
+  if ($('#fillD')) $('#fillD').onclick = fillGroups;
+  if ($('#fPreset')) $('#fPreset').onchange = () => {
+    const p = PRESET_VALUES[$('#fPreset').value];
+    if (!p) return;
+    $('#fType').value = p.ballot_type; $('#fScoring').value = p.scoring_mode;
+    $('#fVoter').value = p.voter_mode; $('#fBlock').checked = p.block_self_group;
+    if ($('#fPreset').value === 'dept_presentation' && !$$('.opt-card', optsEl).some((r) => $('.oTh', r).value.trim())) fillGroups();
   };
   if ($('#dupT')) $('#dupT').onclick = async () => { try { const nid = await rpc('admin_duplicate_topic', { p_topic: id }); await loadTopics(); A.editing = nid; viewTopics(); } catch (e) { fail(e); } };
   if ($('#delT')) $('#delT').onclick = async () => {
@@ -536,16 +647,30 @@ function editTopic(id) {
   };
   $('#tForm').onsubmit = async (e) => {
     e.preventDefault();
-    const noTh = $$('.opt-row', optsEl).find((r) => !$('.oTh', r).value.trim() && $$('input', r).some((i) => i.value.trim()));
+    const noTh = $$('.opt-card', optsEl).find((r) => !$('.oTh', r).value.trim() && $$('input', r).some((i) => i.value.trim()));
     if (noTh) { toast(t('needLabelTh'), 'err'); $('.oTh', noTh).focus(); return; }
     const iso = (v) => (v ? new Date(v).toISOString() : null);
+    const type = $('#fType').value;
+    const bcfg = {};
+    if (type === 'multi') bcfg.max_choices = Math.min(50, Math.max(1, Math.round(Number($('#fMaxC').value) || 3)));
+    if (type === 'ranked') {
+      const pts = $('#fRankP').value.split(',').map((x) => Number(x.trim())).filter((x) => Number.isFinite(x) && x > 0);
+      bcfg.rank_points = pts.length ? pts : [3, 2, 1];
+    }
+    if (type === 'stars') bcfg.max_stars = Math.min(10, Math.max(1, Math.round(Number($('#fMaxS').value) || 5)));
     const payload = {
       id: id || undefined, title: $('#fTitle').value, title_en: $('#fTitleEn').value, description: $('#fDesc').value, description_en: $('#fDescEn').value,
       open_at: iso($('#fOpen').value), close_at: iso($('#fClose').value),
-      weighting_enabled: $('#fW').checked, self_vote_weight: Math.min(1, Math.max(0, Number($('#fSelf').value) || 0)),
-      min_turnout_pct: Math.min(100, Math.max(0, Number($('#fMin').value) || 0)), min_dept_voters: Math.min(100, Math.max(1, Math.round(Number($('#fMinD').value)) || 1)), exclude_low_turnout: $('#fEx').checked, allow_undo: $('#fUndo').checked,
-      options: $$('.opt-row[data-id]', optsEl).map((r) => ({ id: r.dataset.id || undefined, label: $('.oTh', r).value.trim(), label_en: $('.oEn', r).value.trim(), department: $('.oDept', r).value, person_name: $('.oName', r).value.trim(), person_title: $('.oPos', r).value.trim() }))
-        .filter((o) => o.label),
+      preset: $('#fPreset').value || null, ballot_type: type, ballot_config: bcfg,
+      scoring_mode: $('#fScoring').value, voter_mode: $('#fVoter').value, block_self_group: $('#fBlock').checked,
+      min_turnout_pct: Math.min(100, Math.max(0, Number($('#fMin').value) || 0)),
+      exclude_low_turnout: $('#fEx').checked, allow_undo: $('#fUndo').checked,
+      options: $$('.opt-card[data-id]', optsEl).map((r) => ({
+        id: r.dataset.id || undefined, label: $('.oTh', r).value.trim(), label_en: $('.oEn', r).value.trim(),
+        number: $('.oNum', r).value.trim(), subtitle: $('.oSub', r).value.trim(), subtitle_en: $('.oSubEn', r).value.trim(),
+        image_url: $('.oImg', r).value.trim(), group_name: $('.oGroup', r).value, category: $('.oCat', r).value.trim(),
+        person_name: $('.oName', r).value.trim(), person_title: $('.oPos', r).value.trim(),
+      })).filter((o) => o.label),
     };
     if (tp.allow_undo && !payload.allow_undo && tp.votes > 0
         && !await ask({ title: t('allowUndo'), body: esc(t('allowUndoHint')), ok: t('save'), danger: true })) return;

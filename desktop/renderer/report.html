@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'">
   <title>KCS Vote report</title>
   <link rel="stylesheet" href="fonts.css">
   <style>
@@ -12,23 +12,29 @@
     header img { height: 54px; }
     header .t { flex: 1; }
     h1 { font-size: 17pt; color: #2A3890; margin: 0; line-height: 1.25; }
-    h2 { font-size: 12pt; color: #2A3890; margin: 18px 0 6px; border-left: 4px solid #2A3890; padding-left: 8px; }
+    h2 { font-size: 12pt; color: #2A3890; margin: 18px 0 6px; border-left: 4px solid #2A3890; padding-left: 8px; break-after: avoid; page-break-after: avoid; }
     .muted { color: #5d6480; }
     .pp { font-size: 11px; color: #5d6480; margin-top: 1px; }
     .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
     .meta div { background: #eef0fa; border-radius: 8px; padding: 6px 10px; }
     .meta b { display: block; font-size: 13pt; color: #2A3890; }
-    table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
-    tr { page-break-inside: avoid; }
-    th { background: #2A3890; color: #fff; font-weight: 500; text-align: left; padding: 5px 8px; font-size: 9.5pt; }
-    td { padding: 5px 8px; border-bottom: 1px solid #e3e6f0; }
-    td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
-    tr.r1 td { background: #fff7db; font-weight: 600; } tr.r2 td { background: #f3f5f9; } tr.r3 td { background: #fbefe4; }
-    .barcell { width: 32%; }
-    .bar { height: 10px; background: linear-gradient(90deg, #2A3890, #4357d6); border-radius: 5px; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; page-break-inside: auto; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    th { background: #2A3890; color: #fff; font-weight: 500; text-align: left; padding: 5px 6px; font-size: 9pt; vertical-align: middle; }
+    td { padding: 5px 6px; border-bottom: 1px solid #e3e6f0; vertical-align: top; overflow-wrap: anywhere; }
+    td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    tr.r1 td { background: #fff7db; } tr.r2 td { background: #f3f5f9; } tr.r3 td { background: #fbefe4; }
+    td.opt b { font-weight: 600; }
+    .tieword { display: block; font-size: 8pt; white-space: nowrap; }
+    .obar { height: 5px; background: #e3e6f0; border-radius: 3px; margin-top: 5px; overflow: hidden; }
+    .obar i { display: block; height: 100%; background: linear-gradient(90deg, #2A3890, #4357d6); border-radius: 3px; }
     .flag { color: #c2410c; font-weight: 600; }
     ol { margin: 4px 0; padding-left: 20px; } li { margin: 3px 0; }
     footer { margin-top: 18px; font-size: 8.5pt; color: #5d6480; border-top: 1px solid #e3e6f0; padding-top: 6px; display: flex; justify-content: space-between; }
+    .results-line { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: #fff7db; color: #2A3890; font-weight: 600; }
+    .ophoto { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; vertical-align: middle; margin-right: 6px; }
+    .onum { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: #2A3890; color: #fff; font-size: 8.5pt; text-align: center; }
   </style>
 </head>
 <body>

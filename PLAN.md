@@ -2,19 +2,19 @@
 
 | Phase | Deliverable | Where |
 |---|---|---|
-| 1. DB + RPC | Tables, RLS (deny-all to anon), SECURITY DEFINER RPCs, scoring SQL, rate limit, audit log | `supabase/migrations/` |
-| 1b. Tests | PGlite (real Postgres in WASM) tests: scoring fixtures (50 vs 5 dept, self-vote, low turnout, ties, unweighted), one-vote-per-name, idempotent retry, undo, RLS/grants | `tests/` |
-| 2. Voter page | Zero-build static site (HTML/CSS/JS, plain `fetch` to PostgREST RPC). Thai/English. | `voter/` → Cloudflare Pages |
-| 3. Admin app | Electron: app-password gate (scrypt), Supabase Auth admin login, employee import (.xlsx), topics CRUD, live 3D chart, turnout, undo, rules text | `desktop/` |
-| 4. Display | Second window (projector, F11). Modes: waiting / voting (QR + counter) / reveal (5→4→podium 3-2-1, confetti) / ranking / rules. Three.js | `desktop/renderer/display.*` |
-| 5. Export | Excel (exceljs) + PDF (Chromium `printToPDF`, Thai fonts OK), QR PNG/print | `desktop/main.js`, `report.html` |
-| 6. Packaging | electron-builder: NSIS installer + portable .exe, README | `desktop/package.json` |
+| 1. DB + RPC | Generic `Topic → Options → Ballots` schema, RLS, SECURITY DEFINER RPCs, SQL scoring for all ballot types/categories, fixed group-weight formula, presets, legacy ballot migration | `supabase/migrations/20261215000006_generic_vote_engine.sql` |
+| 1b. Tests | PGlite tests: single/multi/ranked/yes-no/stars, categories, group formula, own-group ×0.5 and block-self, turnout, raw fallback, presets, locks, one-row ballots, duplicate/retry/undo, open polls, legacy migration, access control | `tests/db.test.mjs` |
+| 2. Voter page | Static HTML/CSS/JS: category paging, all ballot types, images/numbers/subtitles, open polls, self-group UI, one `submit_ballot` call | `voter/` → Cloudflare Pages |
+| 3. Admin app | Presets + generic topic editor, category-aware live chart/ranking/turnout, rules generated from real settings | `desktop/renderer/admin.js`, `i18n.js`, `rules.js`, `admin.html`, `admin.css` |
+| 4. Display | Waiting / voting QR / category-by-category reveal top 5 + podium / ranking / rules | `desktop/renderer/display.js`, `display.css` |
+| 5. Export | Excel + PDF with per-category tables, weighted score + %, raw points/votes, star average, images/numbers/subtitles, group turnout, actual rules | `desktop/main.js`, `desktop/renderer/report.js`, `report.html` |
+| 6. Packaging | Existing Electron builder/updater flow | `desktop/package.json` |
 
 ## Key design decisions
-- **Anonymity**: `ballots` has no emp_code, no timestamp, random UUID id. Registry and ballot are written in one RPC transaction.
-  Admin-undo needs a link, so `voters_registry.ballot_id` is stored **only when `topics.allow_undo = true`** (default).
-  Turn it off for a fully unlinkable topic (undo then impossible). See README “Anonymity”.
-- **Voter identity** in the browser is an opaque random `employees.id` UUID; `emp_code` never leaves the database.
-- **Admin auth**: Supabase Auth user listed in `public.admins`. Admin RPCs check `is_admin()`. The desktop app only holds URL + anon key + admin email; the Supabase password is AES-256-GCM encrypted with a key derived (scrypt) from the local app password, so the config file is portable to any PC.
-- **Realtime**: admin app subscribes to `topics` / `topic_counters` (Supabase Realtime) and also polls every 2 s as a fallback. The display window gets its data from the admin window over IPC (one Supabase session only).
-- **Scoring**: `public.score_topic(topic)` and `public.dept_turnout(topic)` SQL functions (see README “Scoring”).
+- **Anonymity**: `ballots` has one row per ballot with `id`, `topic_id`, `voter_group`, `selections` JSONB — no name, emp_code, employee id or timestamp. Registry and ballot are written in one transaction. Undo link is stored only when `allow_undo = true`.
+- **Generic groups**: department-specific logic is replaced by optional `topic_options.group_name`; employee department is only the voter’s roster group.
+- **Fixed scoring constants**: weight = `1 / max(voted_in_group, ceil(0.5 * group_size))`; own-group vote is multiplied by `0.5`; both live in SQL, not in settings.
+- **One-row ballots**: `submit_ballot` validates and inserts one `ballots` row; no scoring happens on the voter page or Cloudflare.
+- **Categories**: each category is an independent poll for ranking and percentages.
+- **Locks**: after votes exist, ballot type, scoring mode, voter mode, ballot config, category/group assignment and block-self lock. Labels, images, numbers, subtitles, sort order and tiebreak remain editable.
+- **Legacy migration**: old `ballots` is renamed `ballots_legacy` and migrated into one-row ballots with ids preserved for undo links.

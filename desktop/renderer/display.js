@@ -11,7 +11,8 @@ const layer = $('#layer');
 let S = null; let modeKey = ''; let pending = null; let ready = false;
 const t = (k, ...a) => { const v = STR[S?.lang || 'th'][k]; return typeof v === 'function' ? v(...a) : v; };
 const title = () => (S.topic && ((S.lang === 'en' && S.topic.title_en) || S.topic.title)) || 'KCS Vote';
-const lbl = (r) => (S.lang === 'en' && r.label_en) || r.label;
+const lbl = (r) => `${r.number ? `${r.number}. ` : ''}${(S.lang === 'en' && r.label_en) || r.label}`;
+const sub = (r) => (S.lang === 'en' && r.subtitle_en) || r.subtitle || '';
 const who = (r) => [r.person_name, r.person_title].filter(Boolean).join(' · ');
 
 // Register before any await so the first state from main is never missed.
@@ -169,8 +170,9 @@ class RevealScene {
     lines.push({ text: scoreText(r), scale: 0.62, weight: 500, color: MEDAL_CSS[p] });
     const lh = r.person_name ? 520 : 420;
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(lines, { w: 1024, h: lh, size: 120, weight: 700, color: '#ffffff', bg: 'rgba(10,16,60,0.78)' }), transparent: true, depthWrite: false }));
-    const lw = p === 0 ? 4.6 : 3.6;
-    label.scale.set(0.0001, 0.0001, 1); label.position.set(0, s.h + 1.35 + (p === 0 ? 0.3 : 0), 0.4);
+    const lw = p === 0 ? 4.0 : 3.15;
+    const lx = p === 0 ? 0 : Math.sign(s.x) * 0.85;
+    label.scale.set(0.0001, 0.0001, 1); label.position.set(lx, s.h + 1.35 + (p === 0 ? 0.3 : 0), 0.4);
     group.add(label);
     const light = new THREE.PointLight(MEDAL[p], 0, 9, 1.6); light.position.set(0, s.h + 2.2, 2.4); group.add(light);
     return { r, p, s, group, block, num, label, lw, la: lh / 1024, light, risen: false };
@@ -274,7 +276,9 @@ class Confetti {
 }
 
 function scoreText(r) {
-  return S.weighted ? `${fmtValue(r.score)} ${t('points')}` : `${r.raw} ${t('votesUnit')}`;
+  if (S.weighted) return `${fmtValue(r.score)} ${t('points')}`;
+  if (['ranked', 'stars'].includes(S.topic?.ballot_type)) return `${fmtValue(r.raw_points ?? r.raw)} ${t('points')}`;
+  return `${r.raw_votes ?? r.raw} ${t('votesUnit')}`;
 }
 
 // skippable waits (Space / → / click advance)
@@ -284,18 +288,39 @@ window.addEventListener('keydown', (e) => { if ([' ', 'ArrowRight', 'Enter', 'Pa
 window.addEventListener('click', () => skip && skip());
 
 let runId = 0;
+function resultGroups() {
+  const cats = S.categories && S.categories.length ? S.categories : [{ name: null }];
+  const out = []; const covered = new Set();
+  cats.forEach((c) => {
+    const cat = c.name || ''; covered.add(cat);
+    const res = (S.results || []).filter((r) => (r.category || '') === cat);
+    if (res.length) out.push({ cat, res });
+  });
+  const others = (S.results || []).filter((r) => !covered.has(r.category || ''));
+  if (others.length) out.push({ cat: '', res: others });
+  return out;
+}
 async function runReveal() {
   const my = ++runId;
+  const groups = resultGroups();
+  if (!groups.length) { enterIdle(); return; }
+  for (const g of groups) {
+    if (my !== runId) return;
+    await revealGroup(g.res, g.cat, my);
+    if (my !== runId) return;
+  }
+}
+async function revealGroup(rawRes, cat, my) {
   const alive = () => my === runId && current instanceof RevealScene;
-  const res = [...(S.results || [])].sort((a, b) => a.position - b.position);
-  if (!res.length) { enterIdle(); return; }
+  const res = [...rawRes].sort((a, b) => a.position - b.position);
+  if (!res.length) return;
   const sc = new RevealScene(res);
   setScene(sc);
-  layer.innerHTML = `<div class="reveal-title" id="rt"><h1>${esc(t('announcing'))}</h1><p>${esc(title())}</p></div><div id="cap"></div>`;
+  layer.innerHTML = `<div class="reveal-title" id="rt"><h1>${esc(t('announcing'))}</h1><p>${esc(title())}${cat ? ` · ${esc(cat)}` : ''}</p></div><div id="cap"></div>`;
   const cap = (r, p) => {
     const cls = ['gold', 'silver', 'bronze'][p] || '';
     $('#cap').innerHTML = `<div class="caption ${cls}"><div class="rk">${esc(p === 0 ? `🏆 ${t('winner')}` : t('place', r.rank))}${r.tie ? `<span class="tie">${esc(STR[S.lang].tie)}</span>` : ''}</div>
-      <div class="nm">${esc(lbl(r))}</div>${who(r) ? `<div class="pp">👤 ${esc(who(r))}</div>` : ''}<div class="sc">${esc(scoreText(r))}</div></div>`;
+      <div class="nm">${esc(lbl(r))}</div>${sub(r) ? `<div class="pp">${esc(sub(r))}</div>` : ''}${who(r) ? `<div class="pp">👤 ${esc(who(r))}</div>` : ''}<div class="sc">${esc(scoreText(r))}</div></div>`;
   };
   await wait(3000); if (!alive()) return;
   $('#rt').classList.add('small');
@@ -346,8 +371,8 @@ async function runReveal() {
 let ambient = null;
 const ensureAmbient = () => { if (!(current && current.isAmbient)) { ambient = ambientScene(); ambient.isAmbient = true; setScene(ambient); } };
 const brand = () => `<div class="brand"><img src="assets/kcs-logo-white.png" alt="KCS"><span>K Casting and Solution</span></div>`;
-let chart = null;
-const dropChart = () => { if (chart) { chart.dispose(); chart = null; } };
+let chart = null; let chartTimer = null;
+const dropChart = () => { clearInterval(chartTimer); chartTimer = null; if (chart) { chart.dispose(); chart = null; } };
 
 function enterIdle() {
   ensureAmbient(); dropChart();
@@ -368,21 +393,37 @@ function enterVoting() {
 let lastVoted = -1;
 function updateVoting(force) {
   const cnt = $('#cnt'); if (!cnt) return;
-  const pct = S.eligible ? S.voted / S.eligible : 0;
-  cnt.innerHTML = `${S.voted} <small>/ ${S.eligible}</small>`;
-  $('#pct').textContent = `${Math.round(pct * 100)}%`;
-  $('#ringFg').style.strokeDashoffset = String(276.46 * (1 - pct));
+  const openPoll = S.eligible == null;
+  const ring = $('.ring'); if (ring) ring.style.display = openPoll ? 'none' : '';
+  const pct = !openPoll && S.eligible ? S.voted / S.eligible : 0;
+  cnt.innerHTML = openPoll ? `${S.voted}` : `${S.voted} <small>/ ${S.eligible}</small>`;
+  if (!openPoll) {
+    $('#pct').textContent = `${Math.round(pct * 100)}%`;
+    $('#ringFg').style.strokeDashoffset = String(276.46 * (1 - pct));
+  }
   if (!force && S.voted !== lastVoted) { cnt.classList.remove('bump'); void cnt.offsetWidth; cnt.classList.add('bump'); }
   lastVoted = S.voted;
 }
 function enterRanking() {
   ensureAmbient(); dropChart();
-  const res = [...(S.results || [])].sort((a, b) => a.position - b.position);
-  layer.innerHTML = `${brand()}<div class="panel-title fade">${esc(t('fullRanking'))}<small>${esc(title())}</small></div>
+  const groups = resultGroups();
+  const all = groups.flatMap((g) => g.res);
+  const rs = Math.min(1, 9 / Math.max(all.length + groups.length * 0.7, 1));
+  layer.innerHTML = `${brand()}<div class="panel-title fade">${esc(t('fullRanking'))}<small id="rankSub">${esc(title())}</small></div>
     <div class="chart-wrap" id="cw"></div>
-    <div class="rank-list" style="--rs:${Math.min(1, 9 / Math.max(res.length, 1)).toFixed(2)}">${res.map((r, i) => `<div class="it r${r.rank}" style="animation-delay:${i * 0.08}s"><span class="no">${r.rank}</span><span>${esc(lbl(r))}${r.tie ? ` <small>(${esc(STR[S.lang].tie)})</small>` : ''}${r.person_name ? `<small class="pp">${esc(r.person_name)}</small>` : ''}</span><span class="sc">${esc(scoreText(r))}</span></div>`).join('')}</div>`;
+    <div class="rank-list" style="--rs:${rs.toFixed(2)}">${groups.map((g, gi) => `${groups.length > 1 || g.cat ? `<div class="cat-heading" data-g="${gi}">${esc(g.cat || t('general'))}</div>` : ''}${[...g.res].sort((a, b) => a.position - b.position).map((r, i) => `<div class="it r${r.rank}" data-g="${gi}" style="animation-delay:${i * 0.08}s"><span class="no">${r.rank}</span><span>${esc(lbl(r))}${r.tie ? ` <small>(${esc(STR[S.lang].tie)})</small>` : ''}${sub(r) ? `<small class="pp">${esc(sub(r))}</small>` : ''}${r.person_name ? `<small class="pp">${esc(r.person_name)}</small>` : ''}</span><span class="sc">${esc(scoreText(r))}</span></div>`).join('')}`).join('')}</div>`;
   chart = new Bars3D($('#cw'), { theme: 'dark', podiumColors: true });
-  chart.setData(res.map((r) => ({ id: r.id, label: lbl(r), value: S.weighted ? Number(r.score) : r.raw, tie: r.tie })));
+  let active = 0;
+  const showCat = () => {
+    const g = groups[active]; if (!g) return;
+    const res = [...g.res].sort((a, b) => a.position - b.position);
+    chart.setData(res.map((r) => ({ id: r.id, label: lbl(r), value: S.weighted ? Number(r.score) : Number(r.raw_points ?? r.raw), tie: r.tie })));
+    const subEl = $('#rankSub');
+    if (subEl) subEl.textContent = `${title()}${groups.length > 1 || g.cat ? ` · ${g.cat || t('general')}` : ''}`;
+    layer.querySelectorAll('[data-g]').forEach((el) => el.classList.toggle('on', Number(el.dataset.g) === active));
+  };
+  showCat();
+  if (groups.length > 1) chartTimer = setInterval(() => { active = (active + 1) % groups.length; showCat(); }, 7000);
 }
 function enterRules() {
   ensureAmbient(); dropChart();
