@@ -8,6 +8,7 @@ window.render = function render(d) {
   const pct = (v) => (v == null ? '—' : `${Number(v).toFixed(2)}%`);
   const line = (d.rules || []).find((l) => /equal voice|เสียงเท่าเทียม/.test(l)) || '';
   const turnout = d.turnout || [];
+  const showAvg = d.ballotType === 'stars';
   const votedText = d.eligible == null ? String(d.voted)
     : `${d.voted} / ${d.eligible} (${d.eligible ? ((d.voted / d.eligible) * 100).toFixed(1) : 0}%)`;
   document.getElementById('root').innerHTML = `
@@ -41,7 +42,7 @@ window.render = function render(d) {
         <div class="obar"><i style="width:${(Number(s.score) / max * 100).toFixed(1)}%"></i></div></td>
       <td class="n">${num(s.score)}</td><td class="n">${pct(s.pct)}</td>
       <td class="n">${s.raw_points ?? ''}</td><td class="n">${s.raw_votes ?? ''}</td>
-      <td class="n">${s.avg == null ? '—' : Number(s.avg).toFixed(2)}</td>
+      <td class="n">${showAvg && s.avg != null ? Number(s.avg).toFixed(2) : '—'}</td>
       <td>${esc(s.group_name || '')}</td>
       <td class="flag">${s.is_tie ? '⚠' : ''}</td>
     </tr>`).join('')}

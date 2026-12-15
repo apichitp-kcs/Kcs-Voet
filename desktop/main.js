@@ -230,7 +230,7 @@ async function writeResultsXlsx(file, d) {
       const imgCell = s.image_url ? { text: s.image_url, hyperlink: s.image_url } : '';
       ws.addRow([s.rank, s.number || '', s.person ? `${s.label} — ${s.person}` : s.label, s.subtitle || '',
         s.group_name || '', Number(s.score), s.pct == null ? '' : Number(s.pct) / 100,
-        Number(s.raw_points ?? s.raw_votes ?? 0), Number(s.raw_votes ?? 0), s.avg == null ? '' : Number(s.avg),
+        Number(s.raw_points ?? s.raw_votes ?? 0), Number(s.raw_votes ?? 0), s.avg == null || d.ballotType !== 'stars' ? '—' : Number(s.avg),
         s.is_tie ? d.labels.tie : '', imgCell]);
     });
     ws.columns = [{ width: 8 }, { width: 9 }, { width: 36 }, { width: 24 }, { width: 18 }, { width: 14 },
@@ -277,14 +277,16 @@ async function printHtml(page, data) {
 
 const qrDataUrl = (url, width = 1024) => QRCode.toDataURL(url, { width, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#1E2A78', light: '#FFFFFF' } });
 
-function defaultSaveDir() {
+function defaultSaveDir(getPath = (name) => app.getPath(name)) {
   for (const name of ['documents', 'downloads', 'home']) {
-    try { const p = app.getPath(name); if (p) return p; } catch { /* try the next folder */ }
+    try { const p = getPath(name); if (p) return p; } catch { /* try the next folder */ }
   }
   return APP_ROOT;
 }
-async function saveDialog(defaultName, filters) {
-  const r = await dialog.showSaveDialog(adminWin, { defaultPath: path.join(defaultSaveDir(), defaultName), filters });
+async function saveDialog(defaultName, filters, deps) {
+  const getPath = deps?.getPath || ((name) => app.getPath(name));
+  const showSaveDialog = deps?.showSaveDialog || ((win, opts) => dialog.showSaveDialog(win, opts));
+  const r = await showSaveDialog(adminWin, { defaultPath: path.join(defaultSaveDir(getPath), defaultName), filters });
   return r.canceled ? null : r.filePath;
 }
 const safeName = (s) => String(s || 'KCS-Vote').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
@@ -428,13 +430,13 @@ async function smokeTest(dir) {
     return names.map((d, i) => ({ rank: ranks[i],
       number: String(i + 1).padStart(2, '0'), label: d, subtitle: 'ตัวอย่างคำบรรยาย', group_name: d,
       score: vals[i].toFixed(6), pct: (vals[i] / total * 100).toFixed(2), raw_votes: 40 - i * 6, raw_points: 40 - i * 6,
-      avg: null, is_tie: ties.includes(i) }));
+      avg: 1, is_tie: ties.includes(i) }));
   };
   const scores = mkScores(depts, [2.4, 1.95, 1.5, 1.05, 0.6], [1, 2, 2, 4, 5], [1, 2]);
   const support = mkScores(['ฝ่ายขาย', 'ฝ่ายไอที', 'ฝ่ายวิศวกรรม', 'ฝ่ายจัดซื้อ'], [1.8, 1.35, 0.9, 0.45], [1, 2, 3, 4]);
   const data = {
     lang: 'th', title: 'รางวัลแผนกยอดเยี่ยม 2569', description: 'ทดสอบรายงานหลายหมวด', status: 'ประกาศผลแล้ว', exportedAt: new Date().toLocaleString('th-TH'),
-    voted: 120, eligible: 150, weighted: true, method: 'ถ่วงน้ำหนักตามกลุ่ม',
+    voted: 120, eligible: 150, weighted: true, ballotType: 'single', method: 'ถ่วงน้ำหนักตามกลุ่ม',
     params: [['ประเภทบัตร', 'single'], ['วิธีคิดคะแนน', 'ถ่วงน้ำหนักตามกลุ่ม'], ['ห้ามเลือกกลุ่มตัวเอง', 'ไม่'], ['อัตรามาโหวตขั้นต่ำ', '30%']],
     categories: [{ name: 'ปฏิบัติการ', label: 'ปฏิบัติการ', scores }, { name: 'สนับสนุน', label: 'สนับสนุน', scores: support }], scores,
     turnout: depts.map((d, i) => ({ group_name: d, headcount: 50 - i * 8, voted: 40 - i * 9, turnout_pct: ((40 - i * 9) / (50 - i * 8) * 100).toFixed(2), low_turnout: i === 4, excluded: i === 4 })),
@@ -450,6 +452,32 @@ async function smokeTest(dir) {
     await writeTemplate(path.join(dir, 'template.xlsx'));
     const back = await readXlsx(path.join(dir, 'template.xlsx'));
     fs.writeFileSync(path.join(dir, 'template-read.json'), JSON.stringify(back, null, 2));
+    // Regression fixtures: stars keep a numeric average; non-stars hide it.
+    const starScores = scores.slice(0, 2).map((s, i) => ({ ...s, avg: [4.25, 3.5][i] }));
+    const starData = { ...data, title: 'ทดสอบค่าเฉลี่ยดาว', ballotType: 'stars', weighted: false,
+      categories: [{ name: 'ปฏิบัติการ', label: 'ปฏิบัติการ', scores: starScores }], scores: starScores };
+    await htmlToPdf('report.html', starData, path.join(dir, 'stars-report.pdf'));
+    await writeResultsXlsx(path.join(dir, 'stars-results.xlsx'), starData);
+    // Regression checks for the save-dialog default folder fallback chain.
+    const assert = require('node:assert/strict');
+    const fake = path.join(dir, 'fake-save');
+    const fp = (name) => path.join(fake, name);
+    const getPathFail = (...bad) => (name) => {
+      if (bad.includes(name)) throw new Error(`Failed to get '${name}' path`);
+      return fp(name);
+    };
+    assert.equal(defaultSaveDir(getPathFail()), fp('documents'));
+    assert.equal(defaultSaveDir(getPathFail('documents')), fp('downloads'));
+    assert.equal(defaultSaveDir(getPathFail('documents', 'downloads')), fp('home'));
+    assert.equal(defaultSaveDir(getPathFail('documents', 'downloads', 'home')), APP_ROOT);
+    let shown = null;
+    const canceled = await saveDialog('fallback-test.pdf', [{ name: 'PDF', extensions: ['pdf'] }], {
+      getPath: getPathFail('documents'),
+      showSaveDialog: async (_win, opts) => { shown = opts; return { canceled: true }; },
+    });
+    assert.equal(canceled, null);
+    assert.equal(shown.defaultPath, path.join(fp('downloads'), 'fallback-test.pdf'));
+    console.log('saveDialog fallback OK');
     const { autoUpdater } = require('electron-updater');
     console.log('updater module', typeof autoUpdater.checkForUpdates === 'function' ? 'ok' : 'MISSING', updater.getStatus().current);
     console.log('SMOKE OK', dir);

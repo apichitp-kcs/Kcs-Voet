@@ -59,7 +59,27 @@ async function checkReportPdf() {
     assert.ok(text.includes(heading), `report.pdf is missing category heading "${heading}"`);
   }
   assert.ok(!/undefined|NaN/.test(text), 'report.pdf contains undefined or NaN');
+  assert.ok(!text.includes('1.00'), 'report.pdf shows average 1.00 for a non-stars ballot');
+  assert.ok(text.includes('—'), 'report.pdf must show — in the average column for a non-stars ballot');
   console.log(`PDF report OK: ${expected.map((c) => c.label).join(', ')}`);
+}
+
+async function checkStarsReportPdf() {
+  const text = String(await readPdfText(path.join(out, 'stars-report.pdf'))).replace(/\s+/g, '');
+  assert.ok(text.includes('4.25'), 'stars report.pdf must show average 4.25');
+  assert.ok(text.includes('3.50'), 'stars report.pdf must show average 3.50');
+  assert.ok(!/undefined|NaN/.test(text), 'stars report.pdf contains undefined or NaN');
+  console.log('Stars PDF average OK');
+}
+
+async function checkStarsResultsXlsx() {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile(path.join(out, 'stars-results.xlsx'));
+  const ws = wb.getWorksheet('อันดับ - ปฏิบัติการ');
+  assert.ok(ws, 'stars-results.xlsx is missing the ranking sheet');
+  assert.equal(Number(ws.getRow(8).getCell(10).value), 4.25, 'stars Excel average for row 1 must be 4.25');
+  assert.equal(Number(ws.getRow(9).getCell(10).value), 3.5, 'stars Excel average for row 2 must be 3.5');
+  console.log('Stars Excel average OK');
 }
 
 async function checkResultsXlsx() {
@@ -93,6 +113,7 @@ async function checkResultsXlsx() {
         rawVotes: Number(r.getCell(9).value),
         tie: String(r.getCell(11).value ?? '').trim() === 'เสมอ',
       };
+      assert.equal(String(r.getCell(10).value ?? ''), '—', `${name}: average must be — for a non-stars ballot`);
       assert.deepEqual(got, want, `${name}: row ${i + 1} does not match`);
       return got.label;
     });
@@ -108,6 +129,8 @@ if (r.status !== 0) process.exit(r.status ?? 1);
 try {
   await checkReportPdf();
   await checkResultsXlsx();
+  await checkStarsReportPdf();
+  await checkStarsResultsXlsx();
   console.log('SMOKE CHECK OK');
 } catch (e) {
   console.error('SMOKE CHECK FAIL', e.message);
