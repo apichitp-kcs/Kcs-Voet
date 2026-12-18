@@ -71,7 +71,7 @@
         "provider": "github",
         "owner": "apichitp-kcs",
         "repo": "Kcs-Voet",
-        "releaseType": "draft"
+        "releaseType": "release"
       }
     ]
   }
