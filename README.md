@@ -174,6 +174,7 @@ Each `category` is a separate poll: scores, ranks and percentages are calculated
 - Option score = `sum(points × w × own_group_multiplier)`.
 - Example: group of 10, 2 vote → `w = 1/max(2,5) = 0.2`; voting another group = 0.2; voting own group = 0.1. Groups with fewer voters really carry less total weight.
 - Turnout rules still apply in weighted mode: a group below `min_turnout_pct` is flagged low turnout and, if `exclude_low_turnout`, left out of the weighted score until the admin re-includes it after voting closes. Raw counts still include all ballots.
+- **Rank confidence (automatic, no settings):** a single voter from a tiny department can carry close to the department's full weight, so an option picked by very few voters could otherwise outrank one picked by many. Ranking (not the displayed score/%) is adjusted by how many raw voters actually picked each option versus the category's average raw-vote count per option — no admin input needed. The displayed score, percentage and average are always the plain documented formula above; only win/tie order can differ from a naive sort by score.
 - `block_self_group = true` rejects a vote for the voter’s own group in the RPC as well as the UI.
 
 Highest score ranks first; equal scores share a rank and are marked as a tie; the admin sets their order (tiebreak).

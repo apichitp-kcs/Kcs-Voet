@@ -318,6 +318,27 @@ describe('group-weighted scoring (fixed formula)', () => {
     assert.equal(s.turnout.find((x) => x.group_name === 'A').excluded, false);
     assert.equal(num(s.by.B.score), 0.2);
   });
+
+  test('an option picked by only 1 voter cannot outrank one picked by many just because that voter is from a tiny department', async () => {
+    const db = await freshDb();
+    // One department of 1 person (full vote weight); another of 20 (each vote is a small slice).
+    const e = await seedEmployees(db, { Solo: 1, Crowd: 20 });
+    const t = await createTopic(db, {
+      title: 'Popularity', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      voter_mode: 'roster', min_turnout_pct: 0,
+      options: [{ label: 'X', group_name: 'TeamX' }, { label: 'Y', group_name: 'TeamY' }],
+    });
+    await submit(db, t.id, e.Solo[0], [sel(t.opt.X)]);           // 1 voter, full weight -> score 1
+    for (let i = 0; i < 7; i++) await submit(db, t.id, e.Crowd[i], [sel(t.opt.Y)]); // 7 voters, w=1/10 each -> score 0.7
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.X.score), 1);                 // raw weighted score is unchanged (documented formula)
+    assert.equal(num(s.by.X.raw_votes), 1);
+    assert.equal(num(s.by.Y.score), 0.7);
+    assert.equal(num(s.by.Y.raw_votes), 7);
+    // but Y, backed by far more voters, now ranks first instead of X
+    assert.equal(s.by.Y.rank, 1);
+    assert.equal(s.by.X.rank, 2);
+  });
 });
 
 // ---------------------------------------------------------------------------
