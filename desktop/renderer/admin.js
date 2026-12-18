@@ -5,7 +5,7 @@ import { Bars3D, fmtValue } from './chart3d.js';
 
 const A = {
   lang: localStorage.getItem('kcs-admin-lang') || 'th',
-  sb: null, cfg: null, view: 'live',
+  sb: null, cfg: null, view: 'home',
   topics: [], topicId: localStorage.getItem('kcs-topic') || null, stats: null, depts: [],
   realtime: false, channel: null, pollTimer: null, refreshTimer: null,
   chart: null, display: { open: false, mode: 'idle', nonce: 0 }, qr: null,
@@ -32,13 +32,14 @@ const ICONS = {
   reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>', expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   warn: '<path d="M12 3 2 20h20zM12 10v5M12 18h.01"/>', up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
-  chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>', vote: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
+  check: '<path d="m5 12 5 5 9-10"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>', vote: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
   users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', file: '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h6M9 17h6"/>',
   qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v7h-4M14 21h.01"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
   bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  home: '<path d="M3 11 12 3l9 8M5 10v10h14V10"/>', more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 const toLocalInput = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
@@ -103,13 +104,13 @@ async function showGate() {
   if (st.configured) {
     g.innerHTML = `<form class="gate-card" id="unlockForm">
       <img src="assets/kcs-logo-transparent.png" alt="KCS"><h1>${t('unlockTitle')}</h1>
-      <p class="muted small">${esc(st.adminEmail)} · ${esc(st.supabaseUrl)}</p>
+      <p class="muted small">${t('unlockHint')}</p>
       <div class="form"><label class="f">${t('appPassword')}<input id="pw" type="password" autocomplete="current-password" required></label>
-      <div id="gErr" class="err" hidden></div>
-      <button class="btn" id="goBtn">${t('unlock')}</button></div>
-      <p class="small muted" style="margin-top:18px">${t('configAt')}: <span class="mono">${esc(st.path)}</span></p>
+      <div id="gErr" class="err" role="alert" hidden></div>
+      <button class="btn big" id="goBtn">${t('unlock')}</button></div>
+      <p class="small muted" style="margin-top:18px">${esc(st.adminEmail)} · ${esc(st.supabaseUrl)}<br>${t('configAt')}: <span class="mono">${esc(st.path)}</span></p>
       <div class="row" style="justify-content:center"><button type="button" class="btn ghost sm" id="langG">${A.lang === 'th' ? 'English' : 'ภาษาไทย'}</button>
-      <button type="button" class="btn danger sm" id="resetCfg">${t('resetConfig')}</button></div></form>`;
+      <button type="button" class="linkbtn danger" id="resetCfg">${t('resetConfig')}</button></div></form>`;
     $('#pw').focus();
     $('#langG').onclick = () => { setLang(A.lang === 'th' ? 'en' : 'th'); showGate(); };
     $('#resetCfg').onclick = async () => { if (await ask({ title: t('resetConfig'), body: esc(t('confirmResetCfg')), ok: t('resetConfig'), danger: true })) { await window.kcs.cfg.reset(); showGate(); } };
@@ -129,26 +130,44 @@ async function showGate() {
       }
     };
   } else {
-    g.innerHTML = `<form class="gate-card" id="setupForm">
-      <img src="assets/kcs-logo-transparent.png" alt="KCS"><h1>${t('setupTitle')}</h1><p class="muted small">${t('setupHint')}</p>
+    g.innerHTML = `<form class="gate-card" id="setupForm" novalidate>
+      <img src="assets/kcs-logo-transparent.png" alt="KCS"><h1>${t('setupTitle')}</h1>
+      <div class="row" style="justify-content:center;margin-top:6px"><span class="small muted">${t('haveFile')}</span><button type="button" class="btn ghost sm" id="impCfg">${ic('upload')}${t('importConfig')}</button></div>
+      <div class="gate-steps" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
       <div class="form">
-        <label class="f">${t('supabaseUrl')}<input id="sUrl" type="url" placeholder="https://xxxx.supabase.co" required></label>
-        <label class="f">${t('anonKey')}<input id="sKey" type="text" required></label>
-        <label class="f">${t('adminEmail')}<input id="sEmail" type="email" required></label>
-        <label class="f">${t('adminPassword')}<input id="sPw" type="password" required></label>
-        <label class="f">${t('voterUrl')}<input id="sVoter" type="url" placeholder="https://kcs-vote.pages.dev"></label>
-        <label class="f">${t('newAppPassword')}<input id="aPw" type="password" minlength="8" required></label>
-        <label class="f">${t('confirmPassword')}<input id="aPw2" type="password" minlength="8" required></label>
-        <div id="gErr" class="err" hidden></div>
-        <button class="btn" id="goBtn">${t('testAndSave')}</button>
-        <div class="row" style="justify-content:center"><button type="button" class="btn ghost sm" id="impCfg">${t('importConfig')}</button>
-        <button type="button" class="btn ghost sm" id="langG">${A.lang === 'th' ? 'English' : 'ภาษาไทย'}</button></div>
+        <div class="gstep grid" data-s="1" style="gap:12px"><p class="gate-step-h">${t('gs1')}</p><div class="hint" style="text-align:center">${t('gs1Hint')}</div>
+          <label class="f">${t('supabaseUrl')}<input id="sUrl" type="url" placeholder="https://xxxx.supabase.co"></label>
+          <label class="f">${t('anonKey')}<input id="sKey" type="text"></label>
+          <label class="f">${t('voterUrl')}<input id="sVoter" type="url" placeholder="https://kcs-vote.pages.dev"><span class="hint">${t('voterUrlHint')}</span></label></div>
+        <div class="gstep grid" data-s="2" style="gap:12px" hidden><p class="gate-step-h">${t('gs2')}</p><div class="hint" style="text-align:center">${t('gs2Hint')}</div>
+          <label class="f">${t('adminEmail')}<input id="sEmail" type="email"></label>
+          <label class="f">${t('adminPassword')}<input id="sPw" type="password"></label></div>
+        <div class="gstep grid" data-s="3" style="gap:12px" hidden><p class="gate-step-h">${t('gs3')}</p><div class="hint" style="text-align:center">${t('gs3Hint')}</div>
+          <label class="f">${t('newAppPassword')}<input id="aPw" type="password" minlength="8"></label>
+          <label class="f">${t('confirmPassword')}<input id="aPw2" type="password" minlength="8"></label></div>
+        <div id="gErr" class="err" role="alert" hidden></div>
+        <div class="row"><button type="button" class="btn ghost" id="gBack" hidden>${t('back')}</button><span class="spacer"></span><button class="btn big" id="goBtn">${t('next')}</button></div>
+        <div class="row" style="justify-content:center"><button type="button" class="btn ghost sm" id="langG">${A.lang === 'th' ? 'English' : 'ภาษาไทย'}</button></div>
       </div></form>`;
     $('#langG').onclick = () => { setLang(A.lang === 'th' ? 'en' : 'th'); showGate(); };
     $('#impCfg').onclick = async () => { try { if (await window.kcs.cfg.importFile()) showGate(); } catch (e) { fail(e); } };
+    let gs = 1;
+    const goStep = (n) => {
+      gs = n; $('#gErr').hidden = true;
+      $$('.gstep').forEach((p) => { p.hidden = Number(p.dataset.s) !== n; });
+      $$('.gate-steps i').forEach((d, i) => d.classList.toggle('on', i < n));
+      $('#gBack').hidden = n === 1; $('#goBtn').textContent = n === 3 ? t('testAndSave') : t('next');
+      $(`.gstep[data-s="${n}"] input`).focus();
+    };
+    $('#gBack').onclick = () => goStep(gs - 1);
+    $('#sUrl').focus();
     $('#setupForm').onsubmit = async (e) => {
       e.preventDefault();
       const errEl = $('#gErr'); errEl.hidden = true;
+      const stop = (k) => { errEl.hidden = false; errEl.textContent = t(k); };
+      const vu = $('#sVoter').value.trim();
+      if (gs === 1) { if (!/^https:\/\/\S+$/.test($('#sUrl').value.trim()) || !$('#sKey').value.trim() || (vu && !/^https?:\/\/\S+$/.test(vu))) return stop('errUrl'); return goStep(2); }
+      if (gs === 2) { if (!/^\S+@\S+$/.test($('#sEmail').value.trim()) || !$('#sPw').value) return stop('errEmail'); return goStep(3); }
       const input = { supabaseUrl: $('#sUrl').value.trim().replace(/\/+$/, ''), anonKey: $('#sKey').value.trim(), adminEmail: $('#sEmail').value.trim(),
         supabasePassword: $('#sPw').value, voterUrl: $('#sVoter').value.trim(), appPassword: $('#aPw').value };
       if (input.appPassword !== $('#aPw2').value) { errEl.hidden = false; errEl.textContent = t('errMismatch'); return; }
@@ -193,9 +212,12 @@ function setLang(l) {
 function applyStaticText() {
   $$('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
   $('#langBtn').textContent = A.lang === 'th' ? 'EN' : 'ไทย';
-  const items = [['live', 'chart', 'navLive'], ['topics', 'vote', 'navTopics'], ['employees', 'users', 'navEmployees'], ['undo', 'undo', 'navUndo'],
-    ['rules', 'file', 'navRules'], ['qr', 'qr', 'navQr'], ['audit', 'list', 'navAudit'], ['settings', 'gear', 'navSettings']];
-  $('#nav').innerHTML = items.map(([id, ico, k]) => `<button data-view="${id}" class="${A.view === id ? 'on' : ''}"><span class="ico">${ic(ico)}</span>${t(k)}</button>`).join('');
+  const groups = [[null, [['home', 'home', 'navHome']]],
+    ['grpPrepare', [['employees', 'users', 'navEmployees'], ['topics', 'vote', 'navTopics'], ['qr', 'qr', 'navQr']]],
+    ['grpEvent', [['live', 'chart', 'navLive']]],
+    ['grpMore', [['rules', 'file', 'navRules'], ['undo', 'undo', 'navUndo'], ['audit', 'list', 'navAudit'], ['settings', 'gear', 'navSettings']]]];
+  $('#nav').innerHTML = groups.map(([g, items]) => (g ? `<div class="grp">${t(g)}</div>` : '') + items.map(([id, ico, k], i) =>
+    `<button data-view="${id}" class="${A.view === id ? 'on' : ''}"><span class="ico">${ic(ico)}</span>${t(k)}${g === 'grpPrepare' ? `<span class="nn">${i + 1}</span>` : ''}</button>`).join('')).join('');
   $$('#nav button').forEach((b) => { b.onclick = () => show(b.dataset.view); });
 }
 
@@ -291,7 +313,7 @@ function show(view) {
   $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
   const v = $('#view');
   v.scrollTop = 0;
-  ({ live: viewLive, topics: viewTopics, employees: viewEmployees, undo: viewUndo, rules: viewRules, qr: viewQr, audit: viewAudit, settings: viewSettings })[view]();
+  ({ home: viewHome, live: viewLive, topics: viewTopics, employees: viewEmployees, undo: viewUndo, rules: viewRules, qr: viewQr, audit: viewAudit, settings: viewSettings })[view]();
 }
 
 function topicSelect(id = 'topicSel', filter = () => true) {
@@ -303,18 +325,54 @@ function bindTopicSelect(cb) {
   if (sel) sel.onchange = async () => { A.topicId = sel.value; localStorage.setItem('kcs-topic', A.topicId); A.stats = null; await refreshStats(); cb && cb(); };
 }
 
+const pageHead = (title, lead, extra = '') => `<div class="head"><div><h1>${t(title)}</h1><p class="lead">${t(lead)}</p></div><span class="spacer"></span>${extra}</div>`;
+const emptyTopics = () => `<div class="card empty"><h2>${t('emptyTopicsTitle')}</h2><p>${t('emptyTopicsDesc')}</p><button class="btn" id="goTopics">${t('goCreateTopic')}</button></div>`;
+const bindEmptyTopics = () => { const b = $('#goTopics'); if (b) b.onclick = () => { A.editing = null; show('topics'); }; };
+
+// ---- Home (checklist)
+async function viewHome() {
+  const v = $('#view');
+  v.innerHTML = `${pageHead('homeTitle', 'homeLead')}<div class="steps-list" id="hSteps"></div>`;
+  let heads = 0;
+  try { heads = (await rpc('admin_departments')).reduce((a, d) => a + d.headcount, 0); } catch (e) { fail(e); }
+  if (A.view !== 'home' || !$('#hSteps')) return;
+  const allOpen = A.topics.length > 0 && A.topics.every((x) => x.voter_mode === 'open');
+  const ready = A.topics.filter((x) => (x.options || []).length >= 2 || x.ballot_type === 'yes_no').length;
+  const steps = [
+    { id: 'employees', done: heads > 0 || allOpen, title: t('hsEmpTitle'), desc: t('hsEmpDesc'), ok: heads > 0 ? t('hsEmpDone', heads) : t('hsEmpSkip'), btn: t('hsEmpBtn') },
+    { id: 'topics', done: ready > 0, title: t('hsTopTitle'), desc: t('hsTopDesc'), ok: t('hsTopDone', ready), btn: t('hsTopBtn') },
+    { id: 'qr', done: !!A.cfg.voterUrl, title: t('hsQrTitle'), desc: t('hsQrDesc'), ok: t('hsQrDone'), btn: t('hsQrBtn') },
+    { id: 'live', done: A.topics.some((x) => x.status !== 'draft'), title: t('hsLiveTitle'), desc: t('hsLiveDesc'), ok: t('hsLiveDone'), btn: t('hsLiveBtn') },
+  ];
+  const next = steps.findIndex((s) => !s.done);
+  $('#hSteps').innerHTML = steps.map((s, i) => `<div class="step-card ${s.done ? 'done' : i === next ? 'next' : ''}">
+    <span class="step-no">${s.done ? ic('check') : i + 1}</span>
+    <div><b>${s.title}</b><p>${s.desc}</p>${s.done ? `<span class="ok-text">${s.ok}</span>` : ''}</div>
+    <button class="btn ${i === next ? '' : 'ghost'}" data-go="${s.id}">${s.btn}</button></div>`).join('');
+  $$('#hSteps [data-go]').forEach((b) => { b.onclick = () => show(b.dataset.go); });
+}
+
 // ---- Live & control
 function viewLive() {
   const v = $('#view');
-  if (!A.topics.length) { v.innerHTML = `<div class="head"><h1>${t('navLive')}</h1></div><div class="card">${t('noTopics')}</div>`; return; }
+  if (!A.topics.length) { v.innerHTML = `${pageHead('navLive', 'leadLive')}${emptyTopics()}`; bindEmptyTopics(); return; }
   v.innerHTML = `
-  <div class="live-top"><div class="head"><h1>${t('navLive')}</h1>${topicSelect()}<span id="stBadge"></span><span id="rt"></span><span class="spacer"></span></div>
-  <div class="card"><div class="row" id="ctl"></div><div class="small muted" id="window" style="margin-top:8px"></div></div></div>
+  <div class="live-top"><div class="head"><div><h1>${t('navLive')}</h1><p class="lead">${t('leadLive')}</p></div>${topicSelect()}<span id="stBadge"></span><span id="rt"></span><span class="spacer"></span></div>
+  <div class="card"><ol class="stepper" id="stepper"></ol>
+    <div class="main-act"><div id="mainBtn"></div><div><div class="why" id="nextMsg"></div><div class="small muted" id="window"></div></div></div>
+    <div class="row" style="margin-top:12px"><span class="spacer"></span><div class="more-menu"><button class="btn ghost sm" id="moreBtn" type="button" aria-haspopup="true" aria-expanded="false">${ic('more')}${t('moreActions')}</button>
+      <div id="moreList" hidden>
+        <button class="btn" data-a="open" type="button">${ic('play')}${t('openVoting')}</button>
+        <button class="btn" data-a="hide" type="button">${t('hideResults')}</button>
+        <button class="btn" data-a="xlsx" type="button">${ic('download')}${t('exportXlsx')}</button>
+        <button class="btn" data-a="pdf" type="button">${ic('download')}${t('exportPdf')}</button>
+        <button class="btn danger-i" data-a="reset" type="button">${ic('reset')}${t('resetTopic')}</button>
+      </div></div></div></div></div>
   <div class="kpis">
     <div class="card kpi"><h3>${t('voted')}</h3><div class="big" id="kVoted">0</div><div class="bar"><i id="kBar" style="width:0"></i></div></div>
     <div class="card kpi"><h3>${t('turnout')}</h3><div class="big" id="kPct">0%</div><div class="small muted" id="kTurnoutHint"></div></div>
   </div>
-  <div class="card display-ctl" style="margin-bottom:16px"><div class="row"><h2 style="margin:0">${t('display')}</h2><span class="small muted" id="dispHint"></span><span class="spacer"></span><span class="row" id="dispBtns"></span></div><div class="modes" id="modes"></div></div>
+  <div class="card display-ctl" style="margin-bottom:16px"><div class="row"><div><h2 style="margin:0">${t('display')}</h2><div class="small muted">${t('projectorLead')}</div></div><span class="small muted" id="dispHint"></span><span class="spacer"></span><span class="row" id="dispBtns"></span></div><div class="modes" id="modes"></div></div>
   <div class="grid g-live">
     <div class="card"><h2 id="chartTitle"></h2><div class="row small" id="liveCats" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"></div><div class="chart" id="chart"><div class="chart-empty" id="chartEmpty">—</div></div></div>
     <div class="card"><div class="row"><h2 style="margin:0">${t('ranking')}</h2><span class="small muted" id="tieHint"></span></div>
@@ -322,8 +380,13 @@ function viewLive() {
   </div>
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><h2>${t('turnout')}</h2><div class="tablewrap"><table><thead><tr><th>${t('group')}</th><th class="num">${t('headcount')}</th><th class="num">${t('votedCol')}</th><th class="num">%</th><th></th><th></th></tr></thead><tbody id="toBody"></tbody></table></div></div>
-    <div class="card rules" id="rulesCard"></div>
+    <details class="fold rules" id="rulesCard"></details>
   </div>`;
+  const moreBtn = $('#moreBtn'); const moreList = $('#moreList');
+  const closeMore = () => { moreList.hidden = true; moreBtn.setAttribute('aria-expanded', 'false'); };
+  moreBtn.onclick = (e) => { e.stopPropagation(); moreList.hidden = !moreList.hidden; moreBtn.setAttribute('aria-expanded', String(!moreList.hidden)); };
+  moreList.onclick = (e) => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) { closeMore(); control(b.dataset.a); } };
+  $('#view').onclick = (e) => { if (A.view === 'live' && !e.target.closest('.more-menu')) closeMore(); };
   setRt($('#rt'));
   bindTopicSelect(() => { if (A.chart) { A.chart.dispose(); A.chart = null; } viewLive(); });
   A.chart = new Bars3D($('#chart'), { theme: 'light' });
@@ -333,23 +396,23 @@ function viewLive() {
 const put = (el, html) => { if (el._h === html) return false; el._h = html; el.innerHTML = html; return true; };
 function updateLive() {
   const tp = topic(); const s = A.stats;
-  if (!tp || !$('#ctl')) return;
+  if (!tp || !$('#mainBtn')) return;
   const st = tp.status;
   const opt = $(`#topicSel option[value="${tp.id}"]`);
   if (opt) opt.textContent = `${tTitle(tp)} · ${t('st_' + st)}`;
   put($('#stBadge'), `<span class="badge ${st}">${t('st_' + st)}</span>${st === 'open' && s && !s.accepting ? ` <span class="badge warn">${t('notAccepting')}</span>` : ''}`);
   $('#window').textContent = [tp.open_at && `${t('scheduledAt')}: ${fmtDate(tp.open_at)}`, tp.close_at && `${t('endsAt')}: ${fmtDate(tp.close_at)}`].filter(Boolean).join(' · ');
-  const ctl = $('#ctl');
-  const nextA = { draft: 'open', open: 'close', closed: 'reveal' }[st];
-  if (put(ctl, `
-    <button class="btn ok ${nextA === 'open' ? 'next' : ''}" data-a="open" ${['draft', 'closed'].includes(st) ? '' : `disabled title="${t('whyOpen')}"`}>${ic('play')}${t('openVoting')}</button>
-    <button class="btn warn ${nextA === 'close' ? 'next' : ''}" data-a="close" ${st === 'open' ? '' : `disabled title="${t('whyClose')}"`}>${ic('stop')}${t('closeVoting')}</button>
-    <button class="btn gold ${nextA === 'reveal' ? 'next' : ''}" data-a="reveal" ${st === 'closed' ? '' : 'disabled'} title="${t('revealOnlyAfter')}">${ic('trophy')}${t('reveal')}</button>
-    ${st === 'revealed' ? `<button class="btn ghost" data-a="hide">${t('hideResults')}</button>` : ''}
-    <span class="spacer"></span>
-    <button class="btn ghost" data-a="xlsx" ${s ? '' : `disabled title="${t('whyNoData')}"`}>${ic('download')}${t('exportXlsx')}</button>
-    <button class="btn ghost" data-a="pdf" ${s ? '' : `disabled title="${t('whyNoData')}"`}>${ic('download')}${t('exportPdf')}</button>
-    <span class="vsep"></span><button class="btn danger" data-a="reset" ${st === 'open' ? `disabled title="${t('whyReset')}"` : ''}>${ic('reset')}${t('resetTopic')}</button>`)) $$('button', ctl).forEach((b) => { b.onclick = () => control(b.dataset.a); });
+  const step = { draft: 0, open: 1, closed: 2, revealed: 3 }[st] ?? 0;
+  put($('#stepper'), ['stepDraft', 'stepOpen', 'stepClosed', 'stepRevealed'].map((k, i) => `<li data-n="${i + 1}" class="${i < step ? 'done' : i === step ? 'now' : ''}">${t(k)}</li>`).join(''));
+  const main = { draft: ['open', 'ok', 'play', 'openVoting'], open: ['close', 'warn', 'stop', 'closeVoting'], closed: ['reveal', 'gold', 'trophy', 'reveal'] }[st];
+  if (put($('#mainBtn'), main ? `<button class="btn big ${main[1]}" data-a="${main[0]}">${ic(main[2])}${t(main[3])}</button>` : `<span class="badge revealed">${ic('check')}${t('st_revealed')}</span>`)) {
+    $$('#mainBtn [data-a]').forEach((b) => { b.onclick = () => control(b.dataset.a); });
+  }
+  $('#nextMsg').textContent = t({ draft: 'nextDraft', open: 'nextOpen', closed: 'nextClosed', revealed: 'nextRevealed' }[st] || 'nextDraft');
+  const mi = (a) => $(`#moreList [data-a="${a}"]`);
+  mi('open').hidden = st !== 'closed'; mi('hide').hidden = st !== 'revealed';
+  mi('xlsx').disabled = !s; mi('pdf').disabled = !s; mi('reset').disabled = st === 'open';
+  mi('xlsx').title = s ? '' : t('whyNoData'); mi('pdf').title = s ? '' : t('whyNoData'); mi('reset').title = st === 'open' ? t('whyReset') : '';
 
   if (put($('#dispBtns'), A.display.open
     ? `<button class="btn ghost sm" id="dFs">${ic('expand')}${t('fullscreen')}</button><button class="btn danger sm" id="dClose">${t('closeDisplay')}</button>`
@@ -359,7 +422,7 @@ function updateLive() {
   if ($('#dClose')) $('#dClose').onclick = async () => { await window.kcs.display.close(); A.display.open = false; updateLive(); };
   }
   const modes = ['idle', 'voting', 'reveal', 'ranking', 'rules'];
-  if (put($('#modes'), modes.map((m) => `<button class="btn ghost ${A.display.mode === m ? 'active' : ''}" data-m="${m}" ${['reveal', 'ranking'].includes(m) && st !== 'revealed' ? 'disabled' : ''}>${t('dm_' + m)}</button>`).join(''))) $$('#modes button').forEach((b) => { b.onclick = () => setDisplayMode(b.dataset.m); });
+  if (put($('#modes'), modes.map((m) => `<button class="btn ghost ${A.display.mode === m ? 'active' : ''}" data-m="${m}" ${['reveal', 'ranking'].includes(m) && st !== 'revealed' ? 'disabled' : ''}><b>${t('dm_' + m)}</b><span class="mode-desc">${t('dmd_' + m)}</span></button>`).join(''))) $$('#modes button').forEach((b) => { b.onclick = () => setDisplayMode(b.dataset.m); });
   $('#dispHint').textContent = st !== 'revealed' ? t('revealOnlyAfter') : '';
 
   if (!s) return;
@@ -422,7 +485,7 @@ function updateLive() {
   if (put($('#toBody'), turnoutRows)) $$('#toBody button[data-group]').forEach((b) => { b.onclick = () => toggleInclude(b.dataset.group); });
 
   const r = rulesText(tp, A.lang);
-  put($('#rulesCard'), `<h2>${esc(r.title)}</h2><ol>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`);
+  put($('#rulesCard'), `<summary>${esc(r.title)}</summary><div class="fold-body"><ol>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></div>`);
 }
 
 async function moveTie(gi, dir) {
@@ -526,7 +589,7 @@ function exportData() {
 async function viewTopics() {
   const v = $('#view');
   try { A.depts = await rpc('admin_departments'); } catch (e) { fail(e); }
-  v.innerHTML = `<div class="head"><h1>${t('navTopics')}</h1><span class="spacer"></span><button class="btn" id="newT">＋ ${t('newTopic')}</button></div>
+  v.innerHTML = `${pageHead('navTopics', 'leadTopics', `<button class="btn" id="newT">＋ ${t('newTopic')}</button>`)}
     <div class="grid g-topics"><div class="grid" id="tList"></div><div id="tEdit"></div></div>`;
   $('#newT').onclick = () => editTopic(null);
   drawTopicList();
@@ -557,39 +620,52 @@ function editTopic(id) {
   const groups = [...new Set([...(A.depts || []).map((d) => d.department), ...tp.options.map((o) => o.group_name).filter(Boolean)])].sort();
   const cats = [...new Set(tp.options.map((o) => o.category).filter(Boolean))];
   const groupOpts = (sel) => `<option value="">${t('none')}</option>${groups.map((g) => `<option value="${esc(g)}" ${g === sel ? 'selected' : ''}>${esc(g)}</option>`).join('')}`;
+  const optFilled = (o) => [o.label_en, o.subtitle, o.subtitle_en, o.image_url, o.group_name, o.category, o.person_name, o.person_title].some(Boolean);
   const optRow = (o, i) => `<div class="opt-card" data-id="${o.id || ''}">
-    <div class="opt-card-head"><span class="n">${i + 1}</span><b class="small muted">${t('option')}</b><span class="spacer"></span>
+    <div class="opt-card-head"><span class="n">${i + 1}</span>
+      <input type="text" class="oNum" maxlength="20" value="${esc(o.number || '')}" placeholder="${t('number')}" aria-label="${t('number')}" style="width:96px;flex:none">
+      <input type="text" class="oTh" value="${esc(o.label || '')}" placeholder="${t('labelTh')}" aria-label="${t('labelTh')}">
       <button type="button" class="btn ghost icon" data-up aria-label="up">${ic('up')}</button>
       <button type="button" class="btn ghost icon" data-down aria-label="down">${ic('down')}</button>
       ${locked ? '' : `<button type="button" class="btn danger icon" data-del aria-label="delete">${ic('x')}</button>`}</div>
-    <div class="opt-card-grid">
-      <label class="f">${t('number')}<input type="text" class="oNum" maxlength="20" value="${esc(o.number || '')}"></label>
-      <label class="f">${t('labelTh')}<input type="text" class="oTh" value="${esc(o.label || '')}" placeholder="${t('labelTh')}"></label>
-      <label class="f">${t('labelEn')}<input type="text" class="oEn" value="${esc(o.label_en || '')}" placeholder="${t('labelEn')}"></label>
-      <label class="f span2">${t('subtitleTh')}<input type="text" class="oSub" value="${esc(o.subtitle || '')}"></label>
-      <label class="f">${t('subtitleEn')}<input type="text" class="oSubEn" value="${esc(o.subtitle_en || '')}"></label>
-      <label class="f span2">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
-      <label class="f">${t('groupName')}<select class="oGroup" ${locked ? 'disabled' : ''}>${groupOpts(o.group_name || '')}</select></label>
-      <label class="f">${t('category')}<input type="text" class="oCat" list="catList" value="${esc(o.category || '')}" ${locked ? 'disabled' : ''} placeholder="${t('categoryPh')}"></label>
-    </div>
-    <div class="opt-person"><span class="pi" aria-hidden="true">${ic('user')}</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div></div>`;
-  const presetOpt = (v) => `<option value="${v}" ${tp.preset === v ? 'selected' : ''}>${t('preset_' + (v || 'custom'))}</option>`;
+    <details class="fold" ${optFilled(o) ? 'open' : ''}><summary>${t('optMore')}</summary><div class="fold-body">
+      <div class="opt-card-grid">
+        <label class="f">${t('labelEn')}<input type="text" class="oEn" value="${esc(o.label_en || '')}"></label>
+        <label class="f">${t('subtitleTh')}<input type="text" class="oSub" value="${esc(o.subtitle || '')}"></label>
+        <label class="f">${t('subtitleEn')}<input type="text" class="oSubEn" value="${esc(o.subtitle_en || '')}"></label>
+        <label class="f">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
+        <label class="f">${t('groupName')}<select class="oGroup" ${locked ? 'disabled' : ''}>${groupOpts(o.group_name || '')}</select></label>
+        <label class="f">${t('category')}<input type="text" class="oCat" list="catList" value="${esc(o.category || '')}" ${locked ? 'disabled' : ''} placeholder="${t('categoryPh')}"></label>
+      </div>
+      <div class="opt-person"><span class="pi" aria-hidden="true">${ic('user')}</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div>
+    </div></details></div>`;
+  const presetCard = (v) => `<button type="button" class="preset-card ${(tp.preset || '') === v ? 'on' : ''}" data-preset="${v}" ${locked ? 'disabled' : ''} aria-pressed="${(tp.preset || '') === v}"><b>${t('pc_' + (v || 'custom'))}</b><span>${t('pcd_' + (v || 'custom'))}</span></button>`;
+  const selOpts = (list, cur, p) => list.map((v) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t(p + v)}</option>`).join('');
   $('#tEdit').innerHTML = `<form class="card grid" id="tForm">
     <datalist id="catList">${cats.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist>
     <div class="row"><h2 style="margin:0">${id ? t('edit') : t('newTopic')}</h2><span class="spacer"></span>
       ${id ? `<button type="button" class="btn ghost sm" id="dupT">${t('duplicate')}</button><button type="button" class="btn danger sm" id="delT" ${tp.status === 'open' ? 'disabled' : ''}>${t('delete')}</button>` : ''}</div>
-    <div class="grid g2"><label class="f">${t('titleTh')}<input id="fTitle" type="text" value="${esc(tp.title)}" required></label>
-      <label class="f">${t('titleEn')}<input id="fTitleEn" type="text" value="${esc(tp.title_en || '')}"></label>
+    <div class="grid" style="gap:10px"><h3 style="margin:0">${t('pickPreset')}</h3>
+      <input type="hidden" id="fPreset" value="${esc(tp.preset || '')}">
+      <div class="preset-cards">${['dept_presentation', 'costume_contest', 'yes_no', 'free_poll', ''].map(presetCard).join('')}</div>
+      <div class="hint">${t('presetHint')}</div></div>
+    <div class="grid" style="gap:10px"><h3 style="margin:0">${t('secName')}</h3>
+      <label class="f">${t('titleTh')}<input id="fTitle" type="text" value="${esc(tp.title)}" required></label>
       <label class="f">${t('descTh')}<textarea id="fDesc">${esc(tp.description || '')}</textarea></label>
-      <label class="f">${t('descEn')}<textarea id="fDescEn">${esc(tp.description_en || '')}</textarea></label></div>
-    <fieldset><legend>${t('preset')}</legend>
-      <label class="f">${t('preset')}<select id="fPreset" ${locked ? 'disabled' : ''}>${['', 'dept_presentation', 'costume_contest', 'yes_no', 'free_poll'].map(presetOpt).join('')}</select></label>
-      <div class="hint">${t('presetHint')}</div></fieldset>
+      <details class="fold"><summary>${t('addEnglish')}</summary><div class="fold-body">
+        <label class="f">${t('titleEn')}<input id="fTitleEn" type="text" value="${esc(tp.title_en || '')}"></label>
+        <label class="f">${t('descEn')}<textarea id="fDescEn">${esc(tp.description_en || '')}</textarea></label></div></details></div>
+    <div class="grid" style="gap:10px"><h3 style="margin:0">${t('secOptions')}</h3>
+      ${locked ? `<div class="badge warn">${t('optionsLocked')}</div>` : ''}
+      <div class="hint">${ic('user')} ${t('personHint')}</div>
+      <div id="opts" class="grid" style="gap:10px">${tp.options.map(optRow).join('')}</div>
+      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD">${ic('users')}${t('fillGroups')} (${A.depts.length})</button></div>`}</div>
+    <details class="fold"><summary>${t('secAdvanced')}</summary><div class="fold-body">
     <fieldset><legend>${t('ballot')}</legend>
       <div class="grid g3">
-        <label class="f">${t('ballotType')}<select id="fType" ${locked ? 'disabled' : ''}>${['single', 'multi', 'ranked', 'yes_no', 'stars'].map((v) => `<option value="${v}" ${tp.ballot_type === v ? 'selected' : ''}>${t('bt_' + v)}</option>`).join('')}</select></label>
-        <label class="f">${t('voterMode')}<select id="fVoter" ${locked ? 'disabled' : ''}>${['roster', 'open'].map((v) => `<option value="${v}" ${tp.voter_mode === v ? 'selected' : ''}>${t('vm_' + v)}</option>`).join('')}</select></label>
-        <label class="f">${t('scoringMode')}<select id="fScoring" ${locked ? 'disabled' : ''}>${['raw', 'group_weighted'].map((v) => `<option value="${v}" ${tp.scoring_mode === v ? 'selected' : ''}>${t('sm_' + v)}</option>`).join('')}</select></label>
+        <label class="f">${t('ballotType')}<select id="fType" ${locked ? 'disabled' : ''}>${selOpts(['single', 'multi', 'ranked', 'yes_no', 'stars'], tp.ballot_type, 'bt_')}</select><span class="sel-hint" id="hType"></span></label>
+        <label class="f">${t('voterMode')}<select id="fVoter" ${locked ? 'disabled' : ''}>${selOpts(['roster', 'open'], tp.voter_mode, 'vm_')}</select><span class="sel-hint" id="hVoter"></span></label>
+        <label class="f">${t('scoringMode')}<select id="fScoring" ${locked ? 'disabled' : ''}>${selOpts(['raw', 'group_weighted'], tp.scoring_mode, 'sm_')}</select><span class="sel-hint" id="hScore"></span></label>
       </div>
       <label class="check"><input type="checkbox" id="fBlock" ${tp.block_self_group ? 'checked' : ''} ${locked ? 'disabled' : ''}>${t('blockSelf')}</label>
       <div class="grid g3">
@@ -598,12 +674,6 @@ function editTopic(id) {
         <label class="f">${t('maxStars')}<input id="fMaxS" type="number" min="1" max="10" value="${Number(cfg.max_stars || 5)}" ${locked ? 'disabled' : ''}></label>
       </div>
       <div class="hint">${t('configHint')}</div></fieldset>
-    <fieldset><legend>${t('options')}</legend>
-      ${locked ? `<div class="badge warn">${t('optionsLocked')}</div>` : ''}
-      <div class="hint">${ic('user')} ${t('personHint')}</div>
-      <div id="opts" class="grid" style="gap:10px">${tp.options.map(optRow).join('')}</div>
-      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD">${ic('users')}${t('fillGroups')} (${A.depts.length})</button></div>`}
-    </fieldset>
     <fieldset><legend>${t('schedule')}</legend><div class="grid g2">
       <label class="f">${t('openAt')}<input id="fOpen" type="datetime-local" value="${toLocalInput(tp.open_at)}"></label>
       <label class="f">${t('closeAt')}<input id="fClose" type="datetime-local" value="${toLocalInput(tp.close_at)}"></label></div>
@@ -613,8 +683,8 @@ function editTopic(id) {
       <label class="check"><input type="checkbox" id="fEx" ${tp.exclude_low_turnout ? 'checked' : ''}>${t('excludeLow')}</label>
       <div class="hint">${t('turnoutHint')}</div>
       <label class="check"><input type="checkbox" id="fUndo" ${tp.allow_undo ? 'checked' : ''}>${t('allowUndo')}</label>
-      <div class="hint">${ic('lock')} ${t('allowUndoHint')}</div></fieldset>
-    <div class="row"><span class="spacer"></span><button class="btn" id="saveT">${t('save')}</button></div></form>`;
+      <div class="hint">${ic('lock')} ${t('allowUndoHint')}</div></fieldset></div></details>
+    <div class="save-bar"><span class="small" id="saveNote" style="color:var(--warn)"></span><span class="spacer"></span><button class="btn" id="saveT">${t('saveTopic')}</button></div></form>`;
 
   const optsEl = $('#opts');
   const renumber = () => $$('.opt-card .n', optsEl).forEach((n, i) => { n.textContent = i + 1; });
@@ -629,17 +699,29 @@ function editTopic(id) {
   const fillGroups = () => {
     const have = new Set($$('.oGroup', optsEl).map((s) => s.value).filter(Boolean));
     groups.filter((g) => !have.has(g)).forEach((g) => optsEl.insertAdjacentHTML('beforeend', optRow({ label: g, group_name: g }, optsEl.children.length)));
-    $$('.opt-card', optsEl).forEach((r) => { if (!$$('.oTh, .oEn, .oNum, .oImg', r).some((i) => i.value.trim())) r.remove(); });
+    $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !$$('input:not([type=checkbox]), textarea', r).some((i) => i.value.trim())) r.remove(); });
     renumber(); bindRows();
   };
   if ($('#fillD')) $('#fillD').onclick = fillGroups;
-  if ($('#fPreset')) $('#fPreset').onchange = () => {
-    const p = PRESET_VALUES[$('#fPreset').value];
-    if (!p) return;
-    $('#fType').value = p.ballot_type; $('#fScoring').value = p.scoring_mode;
-    $('#fVoter').value = p.voter_mode; $('#fBlock').checked = p.block_self_group;
-    if ($('#fPreset').value === 'dept_presentation' && !$$('.opt-card', optsEl).some((r) => $('.oTh', r).value.trim())) fillGroups();
+  const syncHints = () => {
+    $('#hType').textContent = t('bth_' + $('#fType').value); $('#hVoter').textContent = t('vmh_' + $('#fVoter').value);
+    $('#hScore').textContent = t('smh_' + $('#fScoring').value);
+    const filled = $$('.oTh', optsEl).filter((i) => i.value.trim()).length;
+    $('#saveNote').textContent = !$('#fTitle').value.trim() ? t('needTitle') : $('#fType').value !== 'yes_no' && filled < 2 ? t('needTwoOptions') : '';
   };
+  $('#tForm').addEventListener('input', syncHints); $('#tForm').addEventListener('change', syncHints); $('#tForm').addEventListener('click', () => setTimeout(syncHints));
+  $$('.preset-card').forEach((c) => { c.onclick = () => {
+    const v = c.dataset.preset; $('#fPreset').value = v;
+    $$('.preset-card').forEach((x) => { x.classList.toggle('on', x === c); x.setAttribute('aria-pressed', String(x === c)); });
+    const p = PRESET_VALUES[v];
+    if (p) {
+      $('#fType').value = p.ballot_type; $('#fScoring').value = p.scoring_mode;
+      $('#fVoter').value = p.voter_mode; $('#fBlock').checked = p.block_self_group;
+      if (v === 'dept_presentation' && !$$('.opt-card', optsEl).some((r) => $('.oTh', r).value.trim())) fillGroups();
+    }
+    syncHints();
+  }; });
+  syncHints();
   if ($('#dupT')) $('#dupT').onclick = async () => { try { const nid = await rpc('admin_duplicate_topic', { p_topic: id }); await loadTopics(); A.editing = nid; viewTopics(); } catch (e) { fail(e); } };
   if ($('#delT')) $('#delT').onclick = async () => {
     if (!await ask({ title: t('delete'), body: esc(t('confirmDelete')) + `<br><b>${esc(tTitle(tp))}</b>`, ok: t('delete'), danger: true })) return;
@@ -692,8 +774,7 @@ const HEAD_RX = {
 };
 async function viewEmployees() {
   const v = $('#view');
-  v.innerHTML = `<div class="head"><h1>${t('navEmployees')}</h1><span class="spacer"></span>
-    <button class="btn ghost" id="tpl">${ic('download')}${t('template')}</button><button class="btn" id="imp">${ic('upload')}${t('importXlsx')}</button></div>
+  v.innerHTML = `${pageHead('navEmployees', 'leadEmployees', `<button class="btn ghost" id="tpl">${ic('download')}${t('template')}</button><button class="btn" id="imp">${ic('upload')}${t('importXlsx')}</button>`)}
     ${A.topics.some((x) => x.status === 'open') ? `<div class="card" style="margin-bottom:16px"><span class="badge warn">${ic('warn')}${t('openTopicWarn')}</span></div>` : ''}
     <div id="impBox"></div>
     <div class="grid g2" style="margin-top:16px"><div class="card"><h2>${t('departments')}</h2><div class="tablewrap"><table><thead><tr><th>${t('department')}</th><th class="num">${t('people')}</th></tr></thead><tbody id="dBody"></tbody></table></div></div>
@@ -784,9 +865,9 @@ function parseImport() {
 function viewUndo() {
   const v = $('#view');
   const eligible = (x) => ['open', 'closed'].includes(x.status);
-  if (!A.topics.some(eligible)) { v.innerHTML = `<div class="head"><h1>${t('undoTitle')}</h1></div><div class="card muted">${t('noTopics')}</div>`; return; }
+  if (!A.topics.some(eligible)) { v.innerHTML = `${pageHead('undoTitle', 'leadUndo')}<div class="card muted">${t('noTopics')}</div>`; return; }
   if (!eligible(topic() || {})) A.topicId = A.topics.find(eligible).id;
-  v.innerHTML = `<div class="head"><h1>${t('undoTitle')}</h1>${topicSelect('topicSel', eligible)}</div>
+  v.innerHTML = `${pageHead('undoTitle', 'leadUndo', topicSelect('topicSel', eligible))}
     <div class="card grid"><div class="muted">${t('undoHint')}</div><input type="search" id="uq" placeholder="${t('search')}">
     <div class="tablewrap"><table><thead><tr><th>${t('firstName')}</th><th>${t('lastName')}</th><th>${t('department')}</th><th>${t('status')}</th><th></th></tr></thead><tbody id="uBody"></tbody></table></div></div>`;
   bindTopicSelect(load);
@@ -815,9 +896,9 @@ function viewUndo() {
 function viewRules() {
   const v = $('#view');
   const tp = topic();
-  if (!tp) { v.innerHTML = `<div class="head"><h1>${t('navRules')}</h1></div><div class="card">${t('noTopics')}</div>`; return; }
+  if (!tp) { v.innerHTML = `${pageHead('navRules', 'leadRules')}${emptyTopics()}`; bindEmptyTopics(); return; }
   const th = rulesText(tp, 'th'); const en = rulesText(tp, 'en');
-  v.innerHTML = `<div class="head"><h1>${t('navRules')}</h1>${topicSelect()}<span class="spacer"></span><button class="btn" id="showRules">${ic('monitor')}${t('dm_rules')}</button></div>
+  v.innerHTML = `${pageHead('navRules', 'leadRules', `${topicSelect()}<button class="btn" id="showRules">${ic('monitor')}${t('dm_rules')}</button>`)}
     <div class="grid g2"><div class="card rules"><h2>🇹🇭 ${esc(th.title)}</h2><ol>${th.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></div>
     <div class="card rules"><h2>🇬🇧 ${esc(en.title)}</h2><ol>${en.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></div></div>`;
   bindTopicSelect(viewRules);
@@ -828,7 +909,7 @@ function viewRules() {
 async function viewQr() {
   const v = $('#view');
   const url = A.cfg.voterUrl || '';
-  v.innerHTML = `<div class="head"><h1>${t('qrTitle')}</h1></div>
+  v.innerHTML = `${pageHead('qrTitle', 'leadQr')}
     <div class="card grid" style="grid-template-columns:auto 1fr;gap:28px;align-items:start">
       <div>${url ? `<img class="qr-img" id="qrImg" alt="QR">` : `<div class="qr-img" style="display:grid;place-items:center;color:var(--muted)">${t('noVoterUrl')}</div>`}</div>
       <div class="grid"><p class="muted">${t('qrHint')}</p>
@@ -857,7 +938,7 @@ function auditDetails(d) {
 }
 async function viewAudit() {
   const v = $('#view');
-  v.innerHTML = `<div class="head"><h1>${t('navAudit')}</h1><span class="spacer"></span><button class="btn ghost" id="ref">${ic('reset')}${t('refresh')}</button></div>
+  v.innerHTML = `${pageHead('navAudit', 'leadAudit', `<button class="btn ghost" id="ref">${ic('reset')}${t('refresh')}</button>`)}
     <div class="card"><div class="tablewrap" style="max-height:none"><table class="audit"><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>${t('topic')}</th><th>${t('details')}</th></tr></thead><tbody id="aBody"></tbody></table></div></div>`;
   $('#ref').onclick = viewAudit;
   try {
@@ -874,7 +955,7 @@ async function viewSettings() {
   const st = await window.kcs.cfg.status();
   let ka = null; try { ka = await rpc('get_keep_alive_status'); } catch (e) { console.warn(e); }
   const kaStale = kaAge(ka) > KA_STALE_MS; const beforeStale = A.kaBefore && kaAge(A.kaBefore) > KA_STALE_MS;
-  v.innerHTML = `<div class="head"><h1>${t('navSettings')}</h1></div>
+  v.innerHTML = `${pageHead('navSettings', 'leadSettings')}
     <div class="card grid" style="margin-bottom:16px"><div class="row"><h2 style="margin:0">${t('kaTitle')}</h2><span class="spacer"></span><button class="btn ghost sm" id="kaPing">⟳ ${t('kaPingNow')}</button></div>
       ${kaStale || beforeStale ? `<div class="err">${ic('warn')}${esc(kaStale ? t('kaStale') : t('kaStaleBefore', fmtDate(A.kaBefore.last_ping) || t('kaNever')))}</div>` : ''}
       <div>${t('kaLast')}: <b>${ka && ka.last_ping ? esc(fmtDate(ka.last_ping)) : t('kaNever')}</b>${ka && ka.source ? ` <span class="badge">${esc(ka.source)}</span>` : ''}</div>

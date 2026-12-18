@@ -5,7 +5,7 @@
 
 :root {
   --blue: #2A3890; --blue-600: #222e78; --blue-50: #eef0fa; --blue-100: #dde1f4;
-  --ink: #1b1f33; --muted: #5d6480; --line: #e3e6f0; --bg: #f6f7fb; --ok: #1f9d63; --warn: #c2410c;
+  --ink: #161a2e; --muted: #565d78; --line: #e1e4ee; --bg: #f4f5fa; --ok: #16875a; --warn: #b54708;
   --radius: 16px; --shadow: 0 1px 2px rgba(20, 28, 80, .06), 0 6px 20px rgba(20, 28, 80, .07);
 }
 * { box-sizing: border-box; }
@@ -36,11 +36,19 @@ h2, .h2 { font-size: 20px; margin: 6px 0 14px; font-weight: 600; }
 .center { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 0; }
 .card { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px 20px; }
 .card.center { padding: 32px 20px; }
-.big-icon { font-size: 48px; }
+.big-icon { color: var(--blue); }
+.big-icon .ico { width: 52px; height: 52px; }
+.big-icon.warn { color: var(--warn); }
+.ico { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.15em; flex: none; }
+.foot .ico { margin-right: 6px; }
+.progress { display: flex; gap: 6px; margin: 16px 0 0; }
+.progress span { flex: 1; height: 6px; border-radius: 999px; background: var(--blue-100); }
+.progress span.done { background: var(--blue); }
+.progress span.now { background: linear-gradient(90deg, var(--blue) 50%, var(--blue-100) 50%); }
 .pill { display: inline-block; margin: 8px 0 0; padding: 3px 12px; border-radius: 999px; background: var(--blue-50); color: var(--blue); font-size: 14px; }
 .pill.warn { background: #fff1e6; color: var(--warn); }
 .topic-head { margin-bottom: 6px; }
-.step { margin: 14px 0 10px; font-weight: 600; color: var(--blue); font-size: 15px; letter-spacing: .2px; }
+.step { margin: 8px 0 10px; font-weight: 600; color: var(--blue); font-size: 15px; letter-spacing: .2px; }
 .link { background: none; border: 0; color: var(--blue); padding: 4px 0 10px; cursor: pointer; font-weight: 600; }
 
 .btn {
@@ -151,7 +159,8 @@ h2, .h2 { font-size: 20px; margin: 6px 0 14px; font-weight: 600; }
 .star-option { align-items: stretch; text-align: left; cursor: default; padding: 16px; }
 .star-opt-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; position: relative; }
 .stars { display: flex; align-items: center; gap: 2px; margin-top: 8px; flex-wrap: wrap; }
-.star { border: 0; background: transparent; padding: 4px 2px; font-size: 28px; line-height: 1; color: #d7dbea; cursor: pointer; min-width: 34px; min-height: 40px; }
+.star { border: 0; background: transparent; padding: 4px 2px; font-size: 30px; line-height: 1; color: #d7dbea; cursor: pointer; min-width: 44px; min-height: 44px; }
+.star .ico { fill: currentColor; stroke-width: 1.2; }
 .star.on { color: #f2b705; }
 .star:disabled { cursor: not-allowed; opacity: .5; }
 .star-val { margin-left: 8px; font-size: 13px; color: var(--muted); }

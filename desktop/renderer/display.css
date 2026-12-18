@@ -17,7 +17,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1038; col
 .idle { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
 .idle img { width: 38vw; max-width: 900px; filter: drop-shadow(0 1.5vh 4vh rgba(0, 0, 0, .35)); }
 .idle h1 { font-size: 4.6vh; font-weight: 600; margin: 4vh 0 1vh; }
-.idle p { font-size: 2.4vh; opacity: .7; margin: 0; }
+.idle p { font-size: 3vh; opacity: .85; margin: 0; }
 
 /* voting */
 .voting { position: absolute; inset: 0; display: grid; grid-template-columns: 1.25fr 1fr; align-items: center; padding: 12vh 6vw 8vh; gap: 5vw; }
@@ -33,7 +33,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1038; col
 .count-big { font-size: 13vh; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .count-big small { font-size: 5vh; opacity: .6; font-weight: 400; }
 .count-label { font-size: 2.6vh; opacity: .75; letter-spacing: .05em; }
-.soon { margin-top: 4vh; font-size: 2.2vh; opacity: .6; }
+.soon { margin-top: 4vh; font-size: 2.2vh; opacity: .7; display: flex; align-items: center; gap: .8vh; }
+.soon svg { width: 2.4vh; height: 2.4vh; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.how { list-style: none; counter-reset: how; margin: 0 0 4.5vh; padding: 0; display: flex; gap: 1.2vw; flex-wrap: wrap; }
+.how li { counter-increment: how; display: flex; align-items: center; gap: 1vh; font-size: 2.6vh; font-weight: 500; background: rgba(255, 255, 255, .09);
+  border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px; padding: 1vh 2vh 1vh 1vh; }
+.how li::before { content: counter(how); width: 4vh; height: 4vh; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: #1b1f33; font-weight: 700; font-size: 2.2vh; }
 .qrcard { justify-self: center; background: #fff; color: #1b1f33; border-radius: 3vh; padding: 3.5vh; text-align: center; box-shadow: 0 3vh 8vh rgba(0, 0, 0, .45); }
 .qrcard img { width: 46vh; height: 46vh; display: block; }
 .qrcard b { display: block; font-size: 3.4vh; color: var(--blue); margin-top: 1.5vh; }

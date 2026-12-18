@@ -21,7 +21,7 @@
       searchPh: 'พิมพ์ชื่อหรือนามสกุล…',
       allDepts: 'ทุกกลุ่ม',
       voted: 'โหวตแล้ว',
-      noMatch: 'ไม่พบชื่อ ลองพิมพ์ใหม่หรือเลือกกลุ่มอื่น',
+      noMatch: 'ไม่พบชื่อ ลองพิมพ์เฉพาะชื่อจริง หรือเลือก "ทุกแผนก"',
       countNames: (n) => `${n} รายชื่อ`,
       youAre: 'คุณคือ',
       department: 'กลุ่ม',
@@ -39,7 +39,7 @@
       confirm: 'ยืนยันการโหวต',
       sending: 'กำลังส่ง…',
       thanks: 'ขอบคุณที่ร่วมโหวต!',
-      thanksSub: 'ระบบบันทึกการโหวตของคุณเรียบร้อยแล้ว ผลจะประกาศบนจอหลัก',
+      thanksSub: 'บันทึกการโหวตแล้ว ปิดหน้านี้ได้เลย ผลจะประกาศบนจอหลัก',
       again: 'กลับหน้าแรก (สำหรับผู้โหวตคนถัดไป)',
       anonymity: 'การโหวตเป็นความลับ — ระบบไม่บันทึกว่าใครเลือกอะไร',
       general: 'ทั่วไป',
@@ -101,7 +101,7 @@
       confirm: 'Confirm vote',
       sending: 'Sending…',
       thanks: 'Thank you for voting!',
-      thanksSub: 'Your vote has been recorded. Results will be announced on the main screen.',
+      thanksSub: 'Your vote is saved. You can close this page now. Results will be shown on the main screen.',
       again: 'Back to start (for the next voter)',
       anonymity: 'Secret ballot — the system never stores who chose what.',
       general: 'General',
@@ -295,12 +295,21 @@
   }
 
   // ------------------------------------------------------------------ render
+  const svg = (d, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const ICO = {
+    check: '<path d="m5 12 5 5 9-10"/>',
+    star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    ballot: '<rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V5h8v6M10 8h4"/>',
+    alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+  };
   function stepHeader(text) {
+    const n = { names: 1, me: 1, choose: 2, review: 3 }[S.step] || 1;
     return `<div class="topic-head">
       <h1>${esc(title(S.topic))}</h1>
       ${desc(S.topic) ? `<p class="muted">${esc(desc(S.topic))}</p>` : ''}
       ${S.topic.close_at ? `<p class="pill">${t('closesAt')} ${esc(fmtTime(S.topic.close_at))}</p>` : ''}
-    </div><p class="step">${text}</p>`;
+    </div><div class="progress" aria-hidden="true">${[1, 2, 3].map((i) => `<span class="${i < n ? 'done' : i === n ? 'now' : ''}"></span>`).join('')}</div><p class="step">${text}</p>`;
   }
 
   function optionBody(o) {
@@ -327,7 +336,7 @@
         return `<div class="option star-option ${si.blocked ? 'blocked' : ''}">
           <div class="star-opt-head">${optionBody(o)}${si.self ? `<span class="tag">${t('yourGroupTag')}</span>` : ''}${si.blocked ? `<span class="tag warn-tag">${t('blockedSelf')}</span>` : ''}</div>
           <div class="stars" role="group" aria-label="${esc(label(o))}">
-            ${Array.from({ length: max }, (_, i) => i + 1).map((v) => `<button type="button" class="star ${v <= val ? 'on' : ''}" data-act="star" data-id="${o.id}" data-v="${v}" ${si.blocked ? 'disabled' : ''} aria-label="${t('stars')(v)}">★</button>`).join('')}
+            ${Array.from({ length: max }, (_, i) => i + 1).map((v) => `<button type="button" class="star ${v <= val ? 'on' : ''}" data-act="star" data-id="${o.id}" data-v="${v}" ${si.blocked ? 'disabled' : ''} aria-label="${t('stars')(v)}">${svg(ICO.star)}</button>`).join('')}
             <span class="star-val">${val ? t('stars')(val) : t('notRated')}</span>
           </div>
         </div>`;
@@ -343,7 +352,7 @@
           ${optionBody(o)}
           ${si.self ? `<span class="tag">${t('yourGroupTag')}</span>` : ''}
           ${si.blocked ? `<span class="tag warn-tag">${t('blockedSelf')}</span>` : ''}
-          <span class="check" aria-hidden="true">✓</span>
+          <span class="check" aria-hidden="true">${svg(ICO.check)}</span>
         </button>`;
       }).join('')}</div>`;
     }
@@ -358,7 +367,7 @@
           ${optionBody(o)}
           ${si.self ? `<span class="tag">${t('yourGroupTag')}</span>` : ''}
           ${si.blocked ? `<span class="tag warn-tag">${t('blockedSelf')}</span>` : ''}
-          <span class="check" aria-hidden="true">✓</span>
+          <span class="check" aria-hidden="true">${svg(ICO.check)}</span>
         </button>`;
       }).join('')}</div>`;
   }
@@ -372,7 +381,7 @@
         rows = o ? `<div class="choice">${esc(label(o))}${o.number ? ` <small class="muted">${esc(o.number)}</small>` : ''}</div>` : `<div class="muted">—</div>`;
       } else if (type === 'multi') {
         rows = (a || []).map((id) => optionById(id)).filter(Boolean)
-          .map((o) => `<div class="choice small-choice">✓ ${esc(label(o))}</div>`).join('') || `<div class="muted">—</div>`;
+          .map((o) => `<div class="choice small-choice">${svg(ICO.check)} ${esc(label(o))}</div>`).join('') || `<div class="muted">—</div>`;
       } else if (type === 'ranked') {
         rows = (a || []).map((id, i) => {
           const o = optionById(id);
@@ -391,10 +400,10 @@
   const views = {
     loading: () => `<div class="center"><div class="spinner"></div><p class="muted">${t('loading')}</p></div>`,
     none: () => `<div class="card center">
-        <div class="big-icon">🗳️</div><h2>${t('noTopic')}</h2><p class="muted">${t('noTopicHint')}</p>
+        <div class="big-icon">${svg(ICO.ballot)}</div><h2>${t('noTopic')}</h2><p class="muted">${t('noTopicHint')}</p>
         <button class="btn primary" data-act="reload">${t('retry')}</button></div>`,
     error: () => `<div class="card center">
-        <div class="big-icon">⚠️</div><h2>${esc(T[S.lang].errors[S.error] || T[S.lang].errors.UNKNOWN)}</h2>
+        <div class="big-icon warn">${svg(ICO.alert)}</div><h2>${esc(T[S.lang].errors[S.error] || T[S.lang].errors.UNKNOWN)}</h2>
         <button class="btn primary" data-act="reload">${t('retry')}</button></div>`,
     topics: () => `<h2 class="h2">${t('chooseTopic')}</h2><div class="list">${S.topics.map((tp) => `
         <button class="topic-card" data-act="topic" data-id="${tp.id}" ${tp.state !== 'open' ? 'disabled' : ''}>
@@ -464,7 +473,7 @@
   function render(preserveScroll = false) {
     document.documentElement.lang = S.lang;
     document.getElementById('lang').textContent = S.lang === 'th' ? 'EN' : 'ไทย';
-    document.getElementById('foot').textContent = `🔒 ${t('anonymity')}`;
+    document.getElementById('foot').innerHTML = `${svg(ICO.lock)}${t('anonymity')}`;
     const y = window.scrollY;
     const v = views[S.step] || views.loading;
     app.innerHTML = v();

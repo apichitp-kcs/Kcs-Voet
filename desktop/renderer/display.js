@@ -376,17 +376,19 @@ const dropChart = () => { clearInterval(chartTimer); chartTimer = null; if (char
 
 function enterIdle() {
   ensureAmbient(); dropChart();
-  layer.innerHTML = `<div class="idle fade"><div><img src="assets/kcs-logo-white.png" alt="KCS"><h1>${esc(S.topic ? title() : 'KCS Vote')}</h1><p>${esc(t('waiting'))}</p></div></div>`;
+  layer.innerHTML = `<div class="idle fade"><div><img src="assets/kcs-logo-white.png" alt="KCS"><h1>${esc(S.topic ? title() : 'KCS Vote')}</h1><p>${esc(t(S.topic ? 'waitOpen' : 'waiting'))}</p></div></div>`;
 }
 function enterVoting() {
   ensureAmbient(); dropChart();
   const desc = S.topic ? ((S.lang === 'en' && S.topic.description_en) || S.topic.description || '') : '';
+  const how = [t('howScan'), t('howPick'), t('howConfirm')];
   layer.innerHTML = `${brand()}<div class="voting fade">
     <div><h1>${esc(title())}</h1>${desc ? `<p class="desc">${esc(desc)}</p>` : ''}
+      <ol class="how">${how.map((h) => `<li>${esc(h)}</li>`).join('')}</ol>
       <div class="counter"><div class="ring"><svg viewBox="0 0 100 100"><defs><linearGradient id="g"><stop offset="0" stop-color="#9aa6ff"/><stop offset="1" stop-color="#f2c94c"/></linearGradient></defs>
         <circle class="bg" cx="50" cy="50" r="44"/><circle class="fg" id="ringFg" cx="50" cy="50" r="44" stroke-dasharray="276.46" stroke-dashoffset="276.46"/></svg><div class="pct" id="pct">0%</div></div>
       <div><div class="count-label">${esc(t('votedSoFar'))}</div><div class="count-big" id="cnt">0 <small>/ 0</small></div></div></div>
-      <div class="soon">🔒 ${esc(t('resultsSoon'))}</div></div>
+      <div class="soon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>${esc(t('resultsSoon'))}</div></div>
     <div class="qrcard">${S.qr ? `<img src="${S.qr}" alt="QR">` : '<div style="width:46vh;height:46vh"></div>'}<b>${esc(t('scanToVote'))}</b><span>${esc(S.voterUrl)}</span></div></div>`;
   updateVoting(true);
 }
