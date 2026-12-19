@@ -629,23 +629,31 @@ function editTopic(id) {
   const groupOpts = (sel) => `<option value="">${t('none')}</option>${groups.map((g) => `<option value="${esc(g)}" ${g === sel ? 'selected' : ''}>${esc(g)}</option>`).join('')}`;
   const optFilled = (o) => [o.label_en, o.subtitle, o.subtitle_en, o.image_url, o.group_name, o.category, o.person_name, o.person_title].some(Boolean);
   const optRow = (o, i) => `<div class="opt-card" data-id="${o.id || ''}">
-    <div class="opt-card-head"><span class="n">${i + 1}</span>
+    <div class="opt-card-head">
+      <span class="n" aria-hidden="true">${i + 1}</span>
+      <span class="opt-card-head-label">${t('optionLabel')} ${i + 1}</span>
       <input type="text" class="oNum" maxlength="20" value="${esc(o.number || '')}" placeholder="${t('number')}" aria-label="${t('number')}" style="width:96px;flex:none">
       <input type="text" class="oTh" value="${esc(o.label || '')}" placeholder="${t('labelTh')}" aria-label="${t('labelTh')}">
       <button type="button" class="btn ghost icon" data-up aria-label="up">${ic('up')}</button>
       <button type="button" class="btn ghost icon" data-down aria-label="down">${ic('down')}</button>
       ${locked ? '' : `<button type="button" class="btn danger icon" data-del aria-label="delete">${ic('x')}</button>`}</div>
+    <div class="opt-card-body">
     <details class="fold" ${optFilled(o) ? 'open' : ''}><summary>${t('optMore')}</summary><div class="fold-body">
+      <div class="opt-subhead">${t('optGroupDisplay')}</div>
       <div class="opt-card-grid">
         <label class="f">${t('labelEn')}<input type="text" class="oEn" value="${esc(o.label_en || '')}"></label>
         <label class="f">${t('subtitleTh')}<input type="text" class="oSub" value="${esc(o.subtitle || '')}"></label>
         <label class="f">${t('subtitleEn')}<input type="text" class="oSubEn" value="${esc(o.subtitle_en || '')}"></label>
-        <label class="f">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
+        <label class="f span2">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
+      </div>
+      <div class="opt-subhead">${t('optGroupPresenter')}</div>
+      <div class="opt-card-grid">
         <label class="f">${t('groupName')}<select class="oGroup" ${locked ? 'disabled' : ''}>${groupOpts(o.group_name || '')}</select></label>
         <label class="f">${t('category')}<input type="text" class="oCat" list="catList" value="${esc(o.category || '')}" ${locked ? 'disabled' : ''} placeholder="${t('categoryPh')}"></label>
       </div>
       <div class="opt-person"><span class="pi" aria-hidden="true">${ic('user')}</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div>
-    </div></details></div>`;
+    </div></details>
+    </div></div>`;
   const presetCard = (v) => `<button type="button" class="preset-card ${(tp.preset || '') === v ? 'on' : ''}" data-preset="${v}" ${locked ? 'disabled' : ''} aria-pressed="${(tp.preset || '') === v}"><b>${t('pc_' + (v || 'custom'))}</b><span>${t('pcd_' + (v || 'custom'))}</span></button>`;
   const selOpts = (list, cur, p) => list.map((v) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t(p + v)}</option>`).join('');
   $('#tEdit').innerHTML = `<form class="card grid" id="tForm">
