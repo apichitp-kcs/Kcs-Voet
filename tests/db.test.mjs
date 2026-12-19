@@ -328,16 +328,52 @@ describe('group-weighted scoring (fixed formula)', () => {
       voter_mode: 'roster', min_turnout_pct: 0,
       options: [{ label: 'X', group_name: 'TeamX' }, { label: 'Y', group_name: 'TeamY' }],
     });
-    await submit(db, t.id, e.Solo[0], [sel(t.opt.X)]);           // 1 voter, full weight -> score 1
-    for (let i = 0; i < 7; i++) await submit(db, t.id, e.Crowd[i], [sel(t.opt.Y)]); // 7 voters, w=1/10 each -> score 0.7
+    // median group size = (1 + 20) / 2 = 10.5, so nobody weighs more than 1/ceil(5.25) = 1/6
+    await submit(db, t.id, e.Solo[0], [sel(t.opt.X)]);           // 1 voter -> 1/6
+    for (let i = 0; i < 7; i++) await submit(db, t.id, e.Crowd[i], [sel(t.opt.Y)]); // 7 voters, w=1/10 each -> 0.7
     const s = await stats(db, t.id);
-    assert.equal(num(s.by.X.score), 1);                 // raw weighted score is unchanged (documented formula)
-    assert.equal(num(s.by.X.raw_votes), 1);
+    assert.equal(num(s.by.X.score), 0.166667);
     assert.equal(num(s.by.Y.score), 0.7);
-    assert.equal(num(s.by.Y.raw_votes), 7);
-    // but Y, backed by far more voters, now ranks first instead of X
     assert.equal(s.by.Y.rank, 1);
     assert.equal(s.by.X.rank, 2);
+    // what is shown (score, %) always agrees with the order
+    assert.ok(num(s.by.Y.pct) > num(s.by.X.pct));
+    assert.equal(s.scores[0].label, 'Y');
+  });
+
+  test('a higher weighted score is not overturned by an option with more raw voters', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { G1: 10, G2: 10, G3: 10, G4: 10, G5: 10, G6: 10 });
+    const t = await createTopic(db, {
+      title: 'Broad', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      voter_mode: 'roster', min_turnout_pct: 0,
+      options: [{ label: 'A', group_name: 'TeamA' }, { label: 'B', group_name: 'TeamB' }],
+    });
+    // A: 3 groups x 5 voters (w=1/5) = 3.0 from 15 people
+    for (const g of ['G1', 'G2', 'G3']) for (let i = 0; i < 5; i++) await submit(db, t.id, e[g][i], [sel(t.opt.A)]);
+    // B: 8 + 8 voters (w=1/8) + 4 voters (w=1/5) = 2.8 from 20 people
+    for (const [g, n] of [['G4', 8], ['G5', 8], ['G6', 4]]) for (let i = 0; i < n; i++) await submit(db, t.id, e[g][i], [sel(t.opt.B)]);
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.A.score), 3);
+    assert.equal(num(s.by.B.score), 2.8);
+    assert.equal(s.by.A.rank, 1);
+  });
+
+  test('ballots from an excluded low-turnout group do not move the order', async () => {
+    const db = await freshDb();
+    const e = await seedEmployees(db, { A: 10, B: 10, C: 30 });
+    const t = await createTopic(db, {
+      title: 'Excluded', preset: 'dept_presentation', scoring_mode: 'group_weighted',
+      voter_mode: 'roster', min_turnout_pct: 30, exclude_low_turnout: true,
+      options: [{ label: 'X', group_name: 'TeamX' }, { label: 'Y', group_name: 'TeamY' }],
+    });
+    for (let i = 0; i < 5; i++) await submit(db, t.id, e.A[i], [sel(t.opt.X)]);
+    for (let i = 0; i < 4; i++) await submit(db, t.id, e.B[i], [sel(t.opt.Y)]);
+    for (let i = 0; i < 8; i++) await submit(db, t.id, e.C[i], [sel(t.opt.Y)]); // 8/30 < 30%: excluded
+    const s = await stats(db, t.id);
+    assert.equal(num(s.by.X.score), 1);
+    assert.equal(num(s.by.Y.score), 0.8);
+    assert.equal(s.by.X.rank, 1);
   });
 });
 

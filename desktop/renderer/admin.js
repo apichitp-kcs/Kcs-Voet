@@ -228,10 +228,14 @@ async function loadTopics() {
   if (A.topicId) localStorage.setItem('kcs-topic', A.topicId);
 }
 async function refreshStats() {
-  if (!A.sb || !A.topicId) { A.stats = null; return; }
+  const id = A.topicId; const seq = (A.statsSeq = (A.statsSeq || 0) + 1);
+  if (!A.sb || !id) { A.stats = null; return; }
   try {
-    A.stats = await rpc('admin_live_stats', { p_topic: A.topicId });
-    const i = A.topics.findIndex((x) => x.id === A.topicId);
+    const s = await rpc('admin_live_stats', { p_topic: id });
+    // drop answers that are stale (topic switched, or a newer refresh was started meanwhile)
+    if (id !== A.topicId || seq !== A.statsSeq) return;
+    A.stats = s;
+    const i = A.topics.findIndex((x) => x.id === id);
     if (i >= 0) A.topics[i] = { ...A.topics[i], ...A.stats.topic, votes: A.stats.voted, accepting: A.stats.accepting };
     if (A.view === 'live') updateLive();
     pushDisplay();
@@ -316,13 +320,16 @@ function show(view) {
   ({ home: viewHome, live: viewLive, topics: viewTopics, employees: viewEmployees, undo: viewUndo, rules: viewRules, qr: viewQr, audit: viewAudit, settings: viewSettings })[view]();
 }
 
+function selectTopic(id) { A.topicId = id; localStorage.setItem('kcs-topic', id); A.stats = null; }
+// a new topic becomes the event's topic, unless another topic is live right now
+const adoptTopic = (id) => { if (topic()?.status !== 'open') selectTopic(id); };
 function topicSelect(id = 'topicSel', filter = () => true) {
   const list = A.topics.filter(filter);
   return `<select id="${id}" style="min-width:320px;max-width:520px">${list.map((x) => `<option value="${x.id}" ${x.id === A.topicId ? 'selected' : ''}>${esc(tTitle(x))} · ${t('st_' + x.status)}</option>`).join('')}</select>`;
 }
 function bindTopicSelect(cb) {
   const sel = $('#topicSel');
-  if (sel) sel.onchange = async () => { A.topicId = sel.value; localStorage.setItem('kcs-topic', A.topicId); A.stats = null; await refreshStats(); cb && cb(); };
+  if (sel) sel.onchange = async () => { selectTopic(sel.value); await refreshStats(); cb && cb(); };
 }
 
 const pageHead = (title, lead, extra = '') => `<div class="head"><div><h1>${t(title)}</h1><p class="lead">${t(lead)}</p></div><span class="spacer"></span>${extra}</div>`;
@@ -722,7 +729,7 @@ function editTopic(id) {
     syncHints();
   }; });
   syncHints();
-  if ($('#dupT')) $('#dupT').onclick = async () => { try { const nid = await rpc('admin_duplicate_topic', { p_topic: id }); await loadTopics(); A.editing = nid; viewTopics(); } catch (e) { fail(e); } };
+  if ($('#dupT')) $('#dupT').onclick = async () => { try { const nid = await rpc('admin_duplicate_topic', { p_topic: id }); adoptTopic(nid); await loadTopics(); A.editing = nid; viewTopics(); } catch (e) { fail(e); } };
   if ($('#delT')) $('#delT').onclick = async () => {
     if (!await ask({ title: t('delete'), body: esc(t('confirmDelete')) + `<br><b>${esc(tTitle(tp))}</b>`, ok: t('delete'), danger: true })) return;
     try { await rpc('admin_delete_topic', { p_topic: id }); A.editing = null; if (A.topicId === id) A.topicId = null; await loadTopics(); viewTopics(); } catch (e) { fail(e); }
@@ -758,7 +765,7 @@ function editTopic(id) {
         && !await ask({ title: t('allowUndo'), body: esc(t('allowUndoHint')), ok: t('save'), danger: true })) return;
     try {
       const nid = await rpc('admin_save_topic', { p: payload });
-      A.editing = nid; if (!A.topicId) A.topicId = nid;
+      A.editing = nid; if (!id || !A.topicId) adoptTopic(nid);
       await loadTopics(); toast(t('saved'), 'ok'); viewTopics();
     } catch (err) { fail(err); }
   };
@@ -866,7 +873,7 @@ function viewUndo() {
   const v = $('#view');
   const eligible = (x) => ['open', 'closed'].includes(x.status);
   if (!A.topics.some(eligible)) { v.innerHTML = `${pageHead('undoTitle', 'leadUndo')}<div class="card muted">${t('noTopics')}</div>`; return; }
-  if (!eligible(topic() || {})) A.topicId = A.topics.find(eligible).id;
+  if (!eligible(topic() || {})) selectTopic(A.topics.find(eligible).id);
   v.innerHTML = `${pageHead('undoTitle', 'leadUndo', topicSelect('topicSel', eligible))}
     <div class="card grid"><div class="muted">${t('undoHint')}</div><input type="search" id="uq" placeholder="${t('search')}">
     <div class="tablewrap"><table><thead><tr><th>${t('firstName')}</th><th>${t('lastName')}</th><th>${t('department')}</th><th>${t('status')}</th><th></th></tr></thead><tbody id="uBody"></tbody></table></div></div>`;

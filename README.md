@@ -26,7 +26,7 @@ KCS-Vote/
 ## 1. Supabase (one time, ~10 minutes)
 
 1. Create a **new** project at <https://supabase.com> (free plan, region *Southeast Asia (Singapore)*). Save the database password somewhere safe.
-2. **SQL Editor → New query** → paste and **Run** each file in `supabase/migrations/` **in order**: `…0001_kcs_vote_init.sql`, `…0002_keep_alive.sql`, `…0003_option_person.sql` (name + position on each choice), `…0004_lock_turnout_toggle.sql`, `…0005_min_dept_voters.sql`, and `…0006_generic_vote_engine.sql` (generic ballots, categories, presets, fixed group-weight formula, legacy data migration).
+2. **SQL Editor → New query** → paste and **Run** each file in `supabase/migrations/` **in order**: `…0001_kcs_vote_init.sql`, `…0002_keep_alive.sql`, `…0003_option_person.sql` (name + position on each choice), `…0004_lock_turnout_toggle.sql`, `…0005_min_dept_voters.sql`, and `…0006_generic_vote_engine.sql` (generic ballots, categories, presets, fixed group-weight formula, legacy data migration), then `…0007_hotfix_admin_rpc.sql`, `…0008_rank_confidence.sql` and `…0009_small_group_weight.sql`. On an existing database run only the files you have not run yet (never re-run 0006); 0007–0009 only replace functions and are safe to re-run.
    *(Alternative with the CLI: `npx supabase link --project-ref <ref>` then `npx supabase db push`.)*
 3. **Authentication → Users → Add user → Create new user**: admin email + strong password, tick *Auto Confirm User*.
 4. **SQL Editor**: open `supabase/add-admin.sql`, replace the email, **Run**. It must list the admin.
@@ -169,12 +169,12 @@ Each `category` is a separate poll: scores, ranks and percentages are calculated
 
 **Group-weighted mode** (fixed constants in SQL, no settings UI):
 - Applies only when `scoring_mode = 'group_weighted'`, at least one option has `group_name`, and the voter has a group. Otherwise it falls back to raw counting.
-- Voter weight in group G: `w = 1 / max(voted_in_group(G), ceil(0.5 × group_size(G)))`.
+- Voter weight in group G: `w = 1 / max(voted_in_group(G), ceil(0.5 × group_size(G)), ceil(0.5 × median_group_size))`.
 - A vote for an option whose `group_name` equals the voter’s group gets an extra `× 0.5`.
 - Option score = `sum(points × w × own_group_multiplier)`.
 - Example: group of 10, 2 vote → `w = 1/max(2,5) = 0.2`; voting another group = 0.2; voting own group = 0.1. Groups with fewer voters really carry less total weight.
 - Turnout rules still apply in weighted mode: a group below `min_turnout_pct` is flagged low turnout and, if `exclude_low_turnout`, left out of the weighted score until the admin re-includes it after voting closes. Raw counts still include all ballots.
-- **Rank confidence (automatic, no settings):** a single voter from a tiny department can carry close to the department's full weight, so an option picked by very few voters could otherwise outrank one picked by many. Ranking (not the displayed score/%) is adjusted by how many raw voters actually picked each option versus the category's average raw-vote count per option — no admin input needed. The displayed score, percentage and average are always the plain documented formula above; only win/tie order can differ from a naive sort by score.
+- **Tiny groups (automatic, no settings):** the `median_group_size` term (median headcount of active employees' groups) means nobody weighs more than a voter in a median-size group, so one voter from a 1–2 person department cannot out-score many voters elsewhere. Groups at or above half the median are unaffected. Score, %, rank and tie always come from this one number (migration 0009 replaced the earlier rank-only adjustment from 0008).
 - `block_self_group = true` rejects a vote for the voter’s own group in the RPC as well as the UI.
 
 Highest score ranks first; equal scores share a rank and are marked as a tie; the admin sets their order (tiebreak).

@@ -56,6 +56,7 @@
       errors: {
         ALREADY_VOTED: 'ชื่อนี้โหวตไปแล้ว หากไม่ใช่คุณ โปรดแจ้งผู้ดูแลระบบ',
         TOPIC_CLOSED: 'หัวข้อนี้ปิดรับโหวตแล้ว',
+        NO_VOTERS: 'เปิดโหวตแล้ว แต่ยังไม่มีรายชื่อพนักงานในระบบ โปรดแจ้งผู้ดูแล',
         TIME_ENDED: 'หมดเวลาโหวตแล้ว',
         NOT_STARTED: 'ยังไม่ถึงเวลาเปิดโหวต',
         TOPIC_NOT_FOUND: 'ไม่พบหัวข้อนี้',
@@ -118,6 +119,7 @@
       errors: {
         ALREADY_VOTED: 'This name has already voted. If it was not you, please tell the administrator.',
         TOPIC_CLOSED: 'Voting for this topic is closed.',
+        NO_VOTERS: 'Voting is open, but the employee list is empty. Please tell the administrator.',
         TIME_ENDED: 'Voting time has ended.',
         NOT_STARTED: 'Voting has not started yet.',
         TOPIC_NOT_FOUND: 'Topic not found.',
@@ -285,7 +287,10 @@
 
   async function loadNames() {
     S.voters = await rpc('voter_names', { p_topic: S.topic.id });
-    if (!S.voters.length) throw new ApiError('TOPIC_CLOSED');
+    if (S.voters.length) return;
+    // an empty list means either "not accepting" or "no employees imported": ask which
+    const open = (await rpc('get_open_topics', {})).some((x) => x.id === S.topic.id && x.state === 'open');
+    throw new ApiError(open ? 'NO_VOTERS' : 'TOPIC_CLOSED');
   }
 
   function fail(e) {

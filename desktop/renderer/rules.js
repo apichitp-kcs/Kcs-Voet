@@ -4,7 +4,9 @@
 export function resultsLine(topic, lang = 'th') {
   if (!topic || topic.scoring_mode !== 'group_weighted') return '';
   if (topic.preset === 'dept_presentation') {
-    return 'Every department has equal voice; votes for your own department count half.';
+    return lang === 'en'
+      ? 'Every department has equal voice; votes for your own department count half.'
+      : 'ทุกแผนกมีเสียงเท่าเทียมกัน เสียงที่โหวตให้แผนกของตัวเองนับครึ่งหนึ่ง';
   }
   return lang === 'en'
     ? 'Every group has equal voice; votes for your own group count half.'
@@ -38,7 +40,8 @@ export function rulesText(topic, lang = 'th') {
       lines.push('โหมดนับเสียงดิบ: 1 คน 1 เสียง คะแนนของตัวเลือกคือผลรวมแต้มที่ได้รับ ไม่มีการถ่วงน้ำหนักกลุ่ม');
     } else {
       lines.push('โหมดถ่วงน้ำหนักกลุ่ม: ใช้เมื่อมีตัวเลือกที่กำหนดกลุ่มและผู้โหวตมีกลุ่ม ถ้าไม่มีข้อมูลกลุ่มจะกลับไปนับเสียงดิบ');
-      lines.push('น้ำหนักเสียงของผู้โหวตในกลุ่ม = 1 / max(จำนวนคนในกลุ่มที่มาโหวต, ceil(0.5 × จำนวนคนทั้งหมดในกลุ่ม)) เช่น กลุ่ม 10 คน มาโหวต 2 คน น้ำหนัก = 1/max(2,5) = 0.2 กลุ่มที่มาโหวตน้อยจึงมีน้ำหนักน้อยจริง');
+      lines.push('น้ำหนักเสียงของผู้โหวตในกลุ่ม = 1 / max(จำนวนคนในกลุ่มที่มาโหวต, ceil(0.5 × จำนวนคนทั้งหมดในกลุ่ม), ceil(0.5 × ขนาดกลุ่มมัธยฐาน)) เช่น กลุ่ม 10 คน มาโหวต 2 คน น้ำหนัก = 1/max(2,5) = 0.2 กลุ่มที่มาโหวตน้อยจึงมีน้ำหนักน้อยจริง');
+      lines.push('ไม่มีใครมีน้ำหนักเสียงมากกว่าคนในกลุ่มขนาดกลาง (ตัวหารไม่น้อยกว่าครึ่งหนึ่งของขนาดกลุ่มมัธยฐาน) กลุ่มที่เล็กมาก เช่น 1–2 คน จึงไม่สามารถชนะได้ด้วยเสียงเดียว');
       if (block) lines.push('การโหวตให้กลุ่มของตัวเองถูกห้ามในหัวข้อนี้');
       else lines.push('คะแนนที่โหวตให้ตัวเลือกของกลุ่มตัวเองจะถูกคูณ 0.5 (ครึ่งหนึ่ง) โดยค่าคงที่นี้กำหนดตายตัวในระบบ');
       lines.push(`ถ้ากลุ่มไหนมีคนมาโหวตน้อยกว่า ${pct}% ของสมาชิกกลุ่ม จะถูกระบุว่ามาโหวตน้อย${exclude ? ' และไม่ถูกนำมาคิดคะแนน เว้นแต่ผู้ดูแลจะนำกลับมานับหลังปิดโหวต' : ' แต่ยังนับคะแนนตามปกติ'}`);
@@ -62,7 +65,8 @@ export function rulesText(topic, lang = 'th') {
     lines.push('Raw mode: one person, one vote. An option’s score is the sum of points it received; there is no group weighting.');
   } else {
     lines.push('Group-weighted mode: used only when an option has a group and the voter has a group. Without group data it falls back to raw counting.');
-    lines.push('A voter’s weight = 1 / max(voted in their group, ceil(0.5 × group size)). Example: a group of 10 with 2 voters gives weight 1/max(2,5) = 0.2, so a group with fewer voters really has less weight.');
+    lines.push('A voter’s weight = 1 / max(voted in their group, ceil(0.5 × group size), ceil(0.5 × median group size)). Example: a group of 10 with 2 voters gives weight 1/max(2,5) = 0.2, so a group with fewer voters really has less weight.');
+    lines.push('Nobody weighs more than a voter in a median-size group (the divisor is at least half the median group size), so a tiny group of 1–2 people cannot win on a single vote.');
     lines.push(block ? 'Voting for your own group is blocked in this topic.' : 'A vote for an option of the voter’s own group is multiplied by 0.5 (half). This constant is fixed in the system.');
     lines.push(`A group with turnout below ${pct}% is marked low turnout${exclude ? ' and left out of the score unless the organiser re-includes it after voting closes' : ', but its score is still counted'}.`);
   }
