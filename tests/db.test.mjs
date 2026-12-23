@@ -700,6 +700,44 @@ describe('access control and existing features', () => {
     assert.equal(s.by.Sue.rank, 1); // separate rank per category
   });
 
+  test('admin_vote_details shows who voted for what, only for traceable roster topics', async () => {
+    const db = await freshDb();
+    const ids = await seedEmployees(db, { A: 2 });
+    const details = (id) => asAdmin(db, () => rpc(db, 'select * from admin_vote_details($1)', [id]));
+    const t = await createTopic(db, { title: 'Traceable', voter_mode: 'roster', allow_undo: true, options: [{ label: 'X', label_en: 'X' }, { label: 'Y', label_en: 'Y' }] });
+    assert.equal((await submit(db, t.id, ids.A[0], [sel(t.opt.X)])).ok, true);
+    assert.equal((await submit(db, t.id, ids.A[0], [sel(t.opt.Y)])).code, 'ALREADY_VOTED'); // same name cannot vote twice
+    const rows = await details(t.id);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].choices[0].label, 'X');
+    assert.equal(rows[0].first_name, 'ชื่อA1');
+    await assert.rejects(asAnon(db, () => rpc(db, 'select * from admin_vote_details($1)', [t.id])), /permission denied/);
+    const [open] = await asAnon(db, () => rpc(db, 'select get_open_topics() as r'));
+    assert.equal(open.r[0].traceable, true);
+    const secret = await createTopic(db, { title: 'Secret', voter_mode: 'roster', allow_undo: false, options: [{ label: 'X' }, { label: 'Y' }] });
+    await assert.rejects(details(secret.id), /NOT_TRACEABLE/);
+    // a secret topic cannot be made traceable once it is open
+    await assert.rejects(saveTopic(db, { id: secret.id, title: 'Secret', allow_undo: true, options: secret.opts.map((o) => ({ id: o.id, label: o.label })) }), /TRACE_LOCKED/);
+    await assert.rejects(as(db, 'authenticated', randomUUID(), () => rpc(db, 'select * from admin_vote_details($1)', [t.id])));
+    const [{ n }] = await rpc(db, `select count(*)::int as n from audit_log where action = 'view_vote_details'`);
+    assert.equal(n, 1);
+    await db.query('delete from employees where id = $1', [ids.A[0]]); // left the staff list: the vote is still listed
+    assert.equal((await details(t.id))[0].first_name, 'A-001');
+  });
+
+  test('topics opened before the vote-details migration stay secret', async () => {
+    const LAST = '20261223000010_employee_gender.sql';
+    const db = await freshDb(LAST);
+    const ids = await seedEmployees(db, { A: 1 });
+    const mk = (title, open) => createTopic(db, { title, voter_mode: 'roster', allow_undo: true, options: [{ label: 'X' }, { label: 'Y' }] }, open);
+    const old = await mk('Old', true); const draft = await mk('Draft', false);
+    assert.equal((await submit(db, old.id, ids.A[0], [sel(old.opt.X)])).ok, true);
+    for (const f of migrationFiles.filter((x) => x > LAST)) await db.exec(readMig(f));
+    const details = (id) => asAdmin(db, () => rpc(db, 'select * from admin_vote_details($1)', [id]));
+    await assert.rejects(details(old.id), /NOT_TRACEABLE/);
+    assert.deepEqual(await details(draft.id), []);
+  });
+
   test('keep-alive still works and hides personal data', async () => {
     const db = await freshDb();
     await seedEmployees(db, { A: 1 });

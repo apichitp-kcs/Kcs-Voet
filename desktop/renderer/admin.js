@@ -61,12 +61,12 @@ function errText(e) {
 const fail = (e) => { console.error(e); toast(errText(e), 'err'); };
 
 /** Modal dialog. Resolves to true / input string, or null when cancelled. */
-function ask({ title, body = '', input = null, ok = t('save'), danger = false, placeholder = '' }) {
+function ask({ title, body = '', input = null, ok = t('save'), danger = false, placeholder = '', secret = false }) {
   return new Promise((resolve) => {
     const m = $('#modal');
     m.innerHTML = `<div class="modal-card ${danger ? 'danger' : ''}" role="dialog" aria-modal="true">
       <h2>${esc(title)}</h2>${body ? `<div class="muted">${body}</div>` : ''}
-      ${input !== null ? `<input id="mIn" type="text" value="${esc(input)}" placeholder="${esc(placeholder)}">` : ''}
+      ${input !== null ? `<input id="mIn" type="${secret ? 'password' : 'text'}" ${secret ? 'autocomplete="off"' : ''} value="${esc(input)}" placeholder="${esc(placeholder)}">` : ''}
       <div class="row" style="justify-content:flex-end"><button class="btn ghost" id="mNo">${t('cancel')}</button>
       <button class="btn ${danger ? 'warn' : ''}" id="mOk">${esc(ok)}</button></div></div>`;
     m.hidden = false;
@@ -215,7 +215,7 @@ function applyStaticText() {
   const groups = [[null, [['home', 'home', 'navHome']]],
     ['grpPrepare', [['employees', 'users', 'navEmployees'], ['topics', 'vote', 'navTopics'], ['qr', 'qr', 'navQr']]],
     ['grpEvent', [['live', 'chart', 'navLive']]],
-    ['grpMore', [['rules', 'file', 'navRules'], ['undo', 'undo', 'navUndo'], ['audit', 'list', 'navAudit'], ['settings', 'gear', 'navSettings']]]];
+    ['grpMore', [['rules', 'file', 'navRules'], ['voters', 'users', 'navVoters'], ['undo', 'undo', 'navUndo'], ['audit', 'list', 'navAudit'], ['settings', 'gear', 'navSettings']]]];
   $('#nav').innerHTML = groups.map(([g, items]) => (g ? `<div class="grp">${t(g)}</div>` : '') + items.map(([id, ico, k], i) =>
     `<button data-view="${id}" class="${A.view === id ? 'on' : ''}"><span class="ico">${ic(ico)}</span>${t(k)}${g === 'grpPrepare' ? `<span class="nn">${i + 1}</span>` : ''}</button>`).join('')).join('');
   $$('#nav button').forEach((b) => { b.onclick = () => show(b.dataset.view); });
@@ -287,7 +287,7 @@ async function pushDisplay() {
     topic: tp && { id: tp.id, title: tp.title, title_en: tp.title_en, description: tp.description, description_en: tp.description_en, status: tp.status,
       ballot_type: tp.ballot_type, ballot_config: tp.ballot_config, scoring_mode: tp.scoring_mode,
       block_self_group: tp.block_self_group, voter_mode: tp.voter_mode, preset: tp.preset,
-      min_turnout_pct: tp.min_turnout_pct, exclude_low_turnout: tp.exclude_low_turnout },
+      min_turnout_pct: tp.min_turnout_pct, exclude_low_turnout: tp.exclude_low_turnout, allow_undo: tp.allow_undo, trace_votes: tp.trace_votes },
     voted: s ? s.voted : 0, eligible: s && tp && tp.voter_mode !== 'open' ? s.eligible : null,
     voterUrl: A.cfg?.voterUrl || '', qr: A.qr,
     categories: s?.categories || [],
@@ -317,7 +317,7 @@ function show(view) {
   $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
   const v = $('#view');
   v.scrollTop = 0;
-  ({ home: viewHome, live: viewLive, topics: viewTopics, employees: viewEmployees, undo: viewUndo, rules: viewRules, qr: viewQr, audit: viewAudit, settings: viewSettings })[view]();
+  ({ home: viewHome, live: viewLive, topics: viewTopics, employees: viewEmployees, undo: viewUndo, voters: viewVoters, rules: viewRules, qr: viewQr, audit: viewAudit, settings: viewSettings })[view]();
 }
 
 function selectTopic(id) { A.topicId = id; localStorage.setItem('kcs-topic', id); A.stats = null; }
@@ -964,6 +964,39 @@ function viewUndo() {
     try { await rpc('admin_undo_vote', { p_topic: A.topicId, p_employee: id, p_reason: reason }); toast(t('undone'), 'ok'); load(); refreshStats(); } catch (e) { fail(e); }
   }
   load();
+}
+
+// ---- Who voted for what (asks for the app unlock password again; the data is never kept after leaving the page)
+function viewVoters() {
+  const v = $('#view');
+  const eligible = (x) => x.voter_mode === 'roster' && ['open', 'closed', 'revealed'].includes(x.status);
+  if (!A.topics.some(eligible)) { v.innerHTML = `${pageHead('navVoters', 'leadVoters')}<div class="card muted">${t('noRosterTopics')}</div>`; return; }
+  if (!eligible(topic() || {})) selectTopic(A.topics.find(eligible).id);
+  v.innerHTML = `${pageHead('navVoters', 'leadVoters', topicSelect('topicSel', eligible))}<div class="card grid" id="vBox"></div>`;
+  bindTopicSelect(viewVoters);
+  const box = $('#vBox');
+  if (!topic().allow_undo || !topic().trace_votes) { box.innerHTML = `<span class="badge warn">${ic('lock')}${t('notTraceable')}</span>`; return; }
+  box.innerHTML = `<div class="muted">${t('votersHint')}</div><div><button class="btn" id="vOpen">${ic('lock')}${t('showVoters')}</button></div>`;
+  $('#vOpen').onclick = async () => {
+    const pw = await ask({ title: t('showVoters'), body: esc(t('enterPw')), input: '', secret: true, ok: t('showVoters') });
+    if (pw === null) return;
+    try { await window.kcs.cfg.unlock(pw); } catch (e) { const m = String(e.message); toast(m.includes('BAD_PASSWORD') ? t('errBadPassword') : m.includes('LOCKED:') ? t('errLocked', m.split('LOCKED:')[1]) : errText(e), 'err'); return; }
+    if (!box.isConnected) return; // page or topic changed meanwhile
+    let rows;
+    try { rows = await rpc('admin_vote_details', { p_topic: A.topicId }); } catch (e) { fail(e); return; }
+    if (!box.isConnected) return;
+    const choiceHtml = (c) => `<span class="badge">${c.category ? `${esc(c.category)}: ` : ''}${c.number ? `${esc(c.number)} ` : ''}${esc(c.label)}${c.group_name ? ` · ${esc(c.group_name)}` : ''}${['ranked', 'stars'].includes(topic().ballot_type) ? ` (${Number(c.value)})` : ''}</span>`;
+    const draw = () => {
+      const q = $('#vq').value.trim().toLowerCase();
+      const shown = rows.filter((r) => !q || `${r.first_name} ${r.last_name} ${r.department} ${r.choices.map((c) => c.label).join(' ')}`.toLowerCase().includes(q));
+      $('#vBody').innerHTML = shown.map((r) => `<tr><td>${esc(r.first_name)} ${esc(r.last_name)}</td><td>${esc(r.department)}</td><td class="muted small">${esc(new Date(r.voted_at).toLocaleString(A.lang === 'th' ? 'th-TH' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }))}</td><td><div class="row" style="gap:6px;flex-wrap:wrap">${r.choices.map(choiceHtml).join('')}</div></td></tr>`).join('')
+        || `<tr><td colspan="4" class="muted">${t('noVotesYet')}</td></tr>`;
+      $('#vCount').textContent = t('votersCount', shown.length, rows.length);
+    };
+    box.innerHTML = `<div class="row"><span class="badge warn">${ic('lock')}${t('votersSecret')}</span><span class="spacer"></span><span class="muted small" id="vCount"></span><input type="search" id="vq" placeholder="${t('search')}" style="max-width:260px"></div>
+      <div class="tablewrap"><table><thead><tr><th>${t('name')}</th><th>${t('department')}</th><th>${t('votedAt')}</th><th>${t('votedFor')}</th></tr></thead><tbody id="vBody"></tbody></table></div>`;
+    $('#vq').oninput = draw; draw();
+  };
 }
 
 // ---- Rules

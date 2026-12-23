@@ -4,6 +4,7 @@ import * as THREE from '../node_modules/three/build/three.module.js';
 import { STR } from './i18n.js';
 import { rulesText } from './rules.js';
 import { Bars3D, textTexture, fmtValue, wrap2 } from './chart3d.js';
+import { makeFigure } from './figure3d.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -100,6 +101,10 @@ const ease = { outBack: (k) => 1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) **
 const MEDAL = [0xf2c94c, 0xcfd6e4, 0xd39a62, 0x6f7fe8, 0x6f7fe8];
 const MEDAL_CSS = ['#f2c94c', '#cfd6e4', '#d39a62', '#9aa6ff', '#9aa6ff'];
 // place index -> x, height, width
+const FIGH = 2.9; // height of the person standing on a block (label floats above it)
+const hasScore = (r) => [r.score, r.raw_points, r.raw_votes, r.raw].some((v) => Number(v) > 0);
+// male/female by category (ชาย / หญิง); otherwise alternate so a mixed podium looks natural
+const figGender = (r, p) => (/หญิง|female|woman/i.test(r.category || '') ? 'female' : /ชาย|male|\bman\b/i.test(r.category || '') ? 'male' : p % 2 ? 'female' : 'male');
 const SLOTS = [{ x: 0, h: 3.1, w: 2.8 }, { x: -3.1, h: 2.2, w: 2.6 }, { x: 3.1, h: 1.6, w: 2.6 }, { x: -6.9, h: 1.3, w: 2.2 }, { x: 6.9, h: 1.0, w: 2.2 }];
 
 class RevealScene {
@@ -172,18 +177,20 @@ class RevealScene {
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(lines, { w: 1024, h: lh, size: 120, weight: 700, color: '#ffffff', bg: 'rgba(10,16,60,0.78)' }), transparent: true, depthWrite: false }));
     const lw = p === 0 ? 4.0 : 3.15;
     const lx = p === 0 ? 0 : Math.sign(s.x) * 0.85;
-    label.scale.set(0.0001, 0.0001, 1); label.position.set(lx, s.h + 1.35 + (p === 0 ? 0.3 : 0), 0.4);
+    label.scale.set(0.0001, 0.0001, 1); label.position.set(lx, s.h + 1.35 + FIGH + (p === 0 ? 0.3 : 0), 0.4);
     group.add(label);
     const light = new THREE.PointLight(MEDAL[p], 0, 9, 1.6); light.position.set(0, s.h + 2.2, 2.4); group.add(light);
-    return { r, p, s, group, block, num, label, lw, la: lh / 1024, light, risen: false };
+    const fig = makeFigure({ gender: figGender(r, p), accent: MEDAL[p], pose: ['win', 'waveR', 'waveL'][p] || 'stand', phase: p * 1.3 });
+    fig.scale.setScalar(p === 0 ? 1.55 : 1.4); fig.position.z = -0.1; fig.visible = false; group.add(fig);
+    return { r, p, s, group, block, num, label, fig, lw, la: lh / 1024, light, risen: false };
   }
 
   anim(dur, fn, delay = 0) {
     return new Promise((done) => this.anims.push({ t0: this.time + delay, dur, fn, done }));
   }
   rise(slot) {
-    slot.risen = true;
-    return this.anim(1.3, (k) => { slot.block.scale.y = Math.max(0.0001, ease.outBack(k)); slot.num.scale.setScalar(Math.max(0.0001, ease.outCubic(Math.max(0, k * 1.6 - 0.6)))); });
+    slot.risen = true; slot.fig.visible = true;
+    return this.anim(1.3, (k) => { slot.block.scale.y = Math.max(0.0001, ease.outBack(k)); slot.fig.position.y = slot.s.h * slot.block.scale.y; slot.num.scale.setScalar(Math.max(0.0001, ease.outCubic(Math.max(0, k * 1.6 - 0.6)))); });
   }
   showLabel(slot) {
     slot.light.intensity = 0;
@@ -210,7 +217,8 @@ class RevealScene {
     this.beams.forEach((b) => { b.pivot.rotation.z = Math.sin(this.time * 0.45 + b.phase) * 0.55; b.pivot.rotation.x = Math.cos(this.time * 0.3 + b.phase) * 0.25; });
     this.spark.rotation.y = Math.sin(this.time * 0.04) * 0.2;
     this.edge.material.color.setHSL(0.64, 0.8, 0.65 + Math.sin(this.time * 2) * 0.1);
-    this.slots.forEach((s) => { if (s.label.scale.x > 0.01) s.label.position.y = s.s.h + 1.35 + (s.p === 0 ? 0.3 : 0) + Math.sin(this.time * 1.6 + s.p) * 0.08; });
+    this.slots.forEach((s) => { if (s.label.scale.x > 0.01) s.label.position.y = s.s.h + 1.35 + FIGH + (s.p === 0 ? 0.3 : 0) + Math.sin(this.time * 1.6 + s.p) * 0.08; });
+    this.slots.forEach((s) => { if (s.fig.visible) s.fig.userData.tick(this.time); });
     this.confetti.update(dt, this.time);
   }
   dispose() { disposeScene(this.scene); }
@@ -302,8 +310,8 @@ function resultGroups() {
 }
 async function runReveal() {
   const my = ++runId;
-  const groups = resultGroups();
-  if (!groups.length) { enterIdle(); return; }
+  const groups = resultGroups().filter((g) => g.res.some(hasScore)); // a category nobody voted in has no podium
+  if (!groups.length) { enterIdle(); layer.querySelector('.idle p').textContent = t('noVotesYet'); return; }
   for (const g of groups) {
     if (my !== runId) return;
     await revealGroup(g.res, g.cat, my);
@@ -312,7 +320,7 @@ async function runReveal() {
 }
 async function revealGroup(rawRes, cat, my) {
   const alive = () => my === runId && current instanceof RevealScene;
-  const res = [...rawRes].sort((a, b) => a.position - b.position);
+  const res = rawRes.filter(hasScore).sort((a, b) => a.position - b.position); // 0 votes: not on the podium
   if (!res.length) return;
   const sc = new RevealScene(res);
   setScene(sc);
@@ -329,7 +337,7 @@ async function revealGroup(rawRes, cat, my) {
   for (const p of [4, 3]) {
     if (p >= n) continue;
     const slot = sc.slots[p];
-    sc.focus(slot.s.x, 0.9, 15, 5.5);
+    sc.focus(slot.s.x, 1.9, 15, 6.5);
     await wait(700); if (!alive()) return;
     await sc.rise(slot); if (!alive()) return;
     sc.showLabel(slot); cap(slot.r, p);
@@ -337,14 +345,14 @@ async function revealGroup(rawRes, cat, my) {
     $('#cap').innerHTML = '';
   }
   // podium build
-  sc.focus(0, 1.3, 19, 7.5);
+  sc.focus(0, 2.6, 22, 8.5);
   await wait(600); if (!alive()) return;
   await Promise.all(sc.slots.slice(0, Math.min(3, n)).map((s, i) => sc.anim(0.01, () => {}, i * 0.25).then(() => sc.rise(s))));
   await wait(1400); if (!alive()) return;
   for (const p of [2, 1]) {
     if (p >= n) continue;
     const slot = sc.slots[p];
-    sc.focus(slot.s.x, slot.s.h - 0.2, 13.5, 5.8);
+    sc.focus(slot.s.x, slot.s.h + 1.2, 14.5, 6.8);
     await wait(900); if (!alive()) return;
     sc.showLabel(slot); cap(slot.r, p);
     await wait(3800); if (!alive()) return;
@@ -352,7 +360,7 @@ async function revealGroup(rawRes, cat, my) {
   }
   // drum roll for the winner
   const win = sc.slots[0];
-  sc.focus(0, 2.4, 15, 6.5);
+  sc.focus(0, 3.4, 17, 7);
   const amb = sc.ambient.intensity; const hemi = sc.hemi.intensity;
   await sc.anim(1.0, (k) => { sc.ambient.intensity = amb * (1 - 0.7 * k); sc.hemi.intensity = hemi * (1 - 0.7 * k); sc.key.intensity = 0.9 * (1 - 0.6 * k); });
   sc.beams.forEach((b) => { b.cone.material.opacity = 0.11; });
@@ -362,9 +370,9 @@ async function revealGroup(rawRes, cat, my) {
   sc.showLabel(win); cap(win.r, 0);
   sc.confetti.burst(0, win.s.h + 0.5);
   sc.beams.forEach((b) => { b.cone.material.color.setHex(0xf2c94c); b.cone.material.opacity = 0.09; });
-  sc.focus(0, 2.3, 12.5, 5.6);
+  sc.focus(0, 3.3, 14.5, 6.6);
   await wait(6500); if (!alive()) return;
-  sc.focus(0, 1.4, 20, 8);
+  sc.focus(0, 3, 22, 8.5);
 }
 
 // ------------------------------------------------------------------ DOM modes

@@ -19,6 +19,7 @@ export function rulesText(topic, lang = 'th') {
   const cfg = tp.ballot_config || {};
   const weighted = tp.scoring_mode === 'group_weighted';
   const block = !!tp.block_self_group;
+  const traceable = tp.voter_mode === 'roster' && !!tp.allow_undo && !!tp.trace_votes; // admin can see who voted for what
   const pct = Number(tp.min_turnout_pct ?? 30);
   const exclude = tp.exclude_low_turnout !== false;
   const th = lang !== 'en';
@@ -49,7 +50,7 @@ export function rulesText(topic, lang = 'th') {
     lines.push('คะแนนมากที่สุดได้อันดับ 1 หากเท่ากันถือว่าเสมอและผู้จัดงานเป็นผู้ตัดสินลำดับ');
     const line = resultsLine(tp, 'th');
     if (line) lines.push(line);
-    lines.push('การโหวตเป็นความลับ ระบบไม่บันทึกว่าใครเลือกอะไร');
+    lines.push(traceable ? 'ผู้ดูแลระบบสามารถตรวจสอบได้ว่าใครโหวตให้ใคร' : 'การโหวตเป็นความลับ ระบบไม่บันทึกว่าใครเลือกอะไร');
     return { title: 'วิธีคิดคะแนน', lines };
   }
 
@@ -73,6 +74,6 @@ export function rulesText(topic, lang = 'th') {
   lines.push('The highest score ranks first. Equal scores are shown as a tie and the organiser decides their order.');
   const line = resultsLine(tp, 'en');
   if (line) lines.push(line);
-  lines.push('Voting is secret. The system never records who picked what.');
+  lines.push(traceable ? 'Administrators can see who voted for whom.' : 'Voting is secret. The system never records who picked what.');
   return { title: 'How the score is calculated', lines };
 }

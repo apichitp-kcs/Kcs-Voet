@@ -36,12 +36,14 @@
       generalVoter: 'ผู้โหวตทั่วไป',
       reviewChoice: 'คำตอบของคุณ',
       reviewNote: 'เมื่อยืนยันแล้วจะแก้ไขไม่ได้ และการโหวตเป็นความลับ',
+      reviewNoteTrace: 'เมื่อยืนยันแล้วจะแก้ไขไม่ได้ ผู้ดูแลระบบสามารถตรวจสอบได้ว่าใครเลือกอะไร',
       confirm: 'ยืนยันการโหวต',
       sending: 'กำลังส่ง…',
       thanks: 'ขอบคุณที่ร่วมโหวต!',
       thanksSub: 'บันทึกการโหวตแล้ว ปิดหน้านี้ได้เลย ผลจะประกาศบนจอหลัก',
       again: 'กลับหน้าแรก (สำหรับผู้โหวตคนถัดไป)',
       anonymity: 'การโหวตเป็นความลับ — ระบบไม่บันทึกว่าใครเลือกอะไร',
+      anonymityTrace: 'ผู้ดูแลระบบสามารถตรวจสอบได้ว่าใครโหวตให้ใคร',
       general: 'ทั่วไป',
       categoryOf: (a, b) => `หมวด ${a} จาก ${b}`,
       pickUpTo: (n) => `เลือกได้ไม่เกิน ${n} ตัวเลือก`,
@@ -99,12 +101,14 @@
       generalVoter: 'General voter',
       reviewChoice: 'Your choices',
       reviewNote: 'Votes cannot be changed after confirming. Your vote is secret.',
+      reviewNoteTrace: 'Votes cannot be changed after confirming. Administrators can see who voted for what.',
       confirm: 'Confirm vote',
       sending: 'Sending…',
       thanks: 'Thank you for voting!',
       thanksSub: 'Your vote is saved. You can close this page now. Results will be shown on the main screen.',
       again: 'Back to start (for the next voter)',
       anonymity: 'Secret ballot — the system never stores who chose what.',
+      anonymityTrace: 'Administrators can see who voted for whom.',
       general: 'General',
       categoryOf: (a, b) => `Category ${a} of ${b}`,
       pickUpTo: (n) => `Pick up to ${n} options`,
@@ -463,7 +467,7 @@
         <p class="strong">${S.me ? `${esc(fullName(S.me))} · ${esc(S.me.department)}` : esc(t('generalVoter'))}</p>
         <p class="muted">${t('reviewChoice')}</p>
         ${reviewHtml()}
-        <p class="note">${t('reviewNote')}</p>
+        <p class="note">${t(S.topic?.traceable ? 'reviewNoteTrace' : 'reviewNote')}</p>
         ${S.error ? `<p class="err" role="alert">${esc(T[S.lang].errors[S.error] || T[S.lang].errors.UNKNOWN)}</p>` : ''}
         <div class="row">
           <button class="btn ghost" data-act="toChoose" ${S.busy ? 'disabled' : ''}>${t('back')}</button>
@@ -479,7 +483,7 @@
   function render(preserveScroll = false) {
     document.documentElement.lang = S.lang;
     document.getElementById('lang').textContent = S.lang === 'th' ? 'EN' : 'ไทย';
-    document.getElementById('foot').innerHTML = `${svg(ICO.lock)}${t('anonymity')}`;
+    document.getElementById('foot').innerHTML = `${svg(ICO.lock)}${t((S.topic ? S.topic.traceable : S.topics.some((x) => x.traceable)) ? 'anonymityTrace' : 'anonymity')}`;
     const y = window.scrollY;
     const v = views[S.step] || views.loading;
     app.innerHTML = v();
