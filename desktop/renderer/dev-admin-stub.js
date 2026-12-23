@@ -9,7 +9,7 @@ const ready = (async () => {
   await db.exec(`create role anon nologin; create role authenticated nologin; create schema auth;
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth, public to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;`);
-  for (const f of ['20261119000001_kcs_vote_init.sql', '20261119000002_keep_alive.sql', '20261120000003_option_person.sql', '20261202000004_lock_turnout_toggle.sql', '20261202000005_min_dept_voters.sql', '20261215000006_generic_vote_engine.sql', '20261215000007_hotfix_admin_rpc.sql', '20261218000008_rank_confidence.sql', '20261219000009_small_group_weight.sql']) await db.exec(await (await fetch('../../supabase/migrations/' + f)).text());
+  for (const f of ['20261119000001_kcs_vote_init.sql', '20261119000002_keep_alive.sql', '20261120000003_option_person.sql', '20261202000004_lock_turnout_toggle.sql', '20261202000005_min_dept_voters.sql', '20261215000006_generic_vote_engine.sql', '20261215000007_hotfix_admin_rpc.sql', '20261218000008_rank_confidence.sql', '20261219000009_small_group_weight.sql', '20261223000010_employee_gender.sql']) await db.exec(await (await fetch('../../supabase/migrations/' + f)).text());
   // simulate a Worker that stopped 5 days ago (so the stale banner shows)
   await db.exec("insert into keep_alive_log values (1, now() - interval '5 days', 'cf-worker')");
   await db.query('insert into admins(user_id) values ($1)', [ADMIN]);
@@ -50,7 +50,7 @@ const depts = ['ฝ่ายผลิต', 'ฝ่ายหล่อ', 'ฝ่�
 const sizes = [40, 25, 15, 12, 10, 9, 8, 8, 6, 7, 5, 5];
 const rows = [['รหัสพนักงาน', 'ชื่อ-นามสกุล', 'แผนก']];
 let n = 1;
-depts.forEach((d, i) => { for (let k = 0; k < sizes[i]; k++) { rows.push([String(10000 + n), `นาย พนักงาน${n} สกุล${k}`, d]); n++; } });
+depts.forEach((d, i) => { for (let k = 0; k < sizes[i]; k++) { rows.push([String(10000 + n), `${['นาย', 'นางสาว', 'นาง', 'นาย', 'ดร.'][n % 5]} พนักงาน${n} สกุล${k}`, d]); n++; } });
 const cfg = { supabaseUrl: 'https://dev.local', anonKey: 'x', adminEmail: 'admin@kcs.local', voterUrl: 'https://kcs-vote.pages.dev' };
 window.kcs = {
   cfg: { status: async () => ({ configured: true, path: '(dev harness)', ...cfg, version: 'dev' }), unlock: async () => ({ ...cfg, supabasePassword: 'x' }),

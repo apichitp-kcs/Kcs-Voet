@@ -613,6 +613,15 @@ const PRESET_VALUES = {
   costume_contest: { ballot_type: 'single', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
   yes_no: { ballot_type: 'yes_no', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
   free_poll: { ballot_type: 'single', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
+  gender_contest: { ballot_type: 'single', scoring_mode: 'raw', voter_mode: 'roster', block_self_group: false },
+};
+// Option fields each template uses (label is always shown). A field that already holds a value is never hidden.
+const PRESET_FIELDS = {
+  dept_presentation: ['num', 'en', 'sub', 'group', 'person'],
+  costume_contest: ['num', 'en', 'sub', 'img', 'cat'],
+  gender_contest: ['sub', 'group', 'cat'],
+  yes_no: ['en'],
+  free_poll: ['num', 'en', 'sub', 'img'],
 };
 function editTopic(id) {
   A.editing = id;
@@ -632,7 +641,7 @@ function editTopic(id) {
     <div class="opt-card-head">
       <span class="n" aria-hidden="true">${i + 1}</span>
       <span class="opt-card-head-label">${t('optionLabel')} ${i + 1}</span>
-      <input type="text" class="oNum" maxlength="20" value="${esc(o.number || '')}" placeholder="${t('number')}" aria-label="${t('number')}" style="width:96px;flex:none">
+      <input type="text" data-f="num" class="oNum" maxlength="20" value="${esc(o.number || '')}" placeholder="${t('number')}" aria-label="${t('number')}" style="width:96px;flex:none">
       <input type="text" class="oTh" value="${esc(o.label || '')}" placeholder="${t('labelTh')}" aria-label="${t('labelTh')}">
       <button type="button" class="btn ghost icon" data-up aria-label="up">${ic('up')}</button>
       <button type="button" class="btn ghost icon" data-down aria-label="down">${ic('down')}</button>
@@ -641,17 +650,17 @@ function editTopic(id) {
     <details class="fold" ${optFilled(o) ? 'open' : ''}><summary>${t('optMore')}</summary><div class="fold-body">
       <div class="opt-subhead">${t('optGroupDisplay')}</div>
       <div class="opt-card-grid">
-        <label class="f">${t('labelEn')}<input type="text" class="oEn" value="${esc(o.label_en || '')}"></label>
-        <label class="f">${t('subtitleTh')}<input type="text" class="oSub" value="${esc(o.subtitle || '')}"></label>
-        <label class="f">${t('subtitleEn')}<input type="text" class="oSubEn" value="${esc(o.subtitle_en || '')}"></label>
-        <label class="f span2">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
+        <label class="f" data-f="en">${t('labelEn')}<input type="text" class="oEn" value="${esc(o.label_en || '')}"></label>
+        <label class="f" data-f="sub">${t('subtitleTh')}<input type="text" class="oSub" value="${esc(o.subtitle || '')}"></label>
+        <label class="f" data-f="sub">${t('subtitleEn')}<input type="text" class="oSubEn" value="${esc(o.subtitle_en || '')}"></label>
+        <label class="f span2" data-f="img">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
       </div>
-      <div class="opt-subhead">${t('optGroupPresenter')}</div>
-      <div class="opt-card-grid">
-        <label class="f">${t('groupName')}<select class="oGroup" ${locked ? 'disabled' : ''}>${groupOpts(o.group_name || '')}</select></label>
-        <label class="f">${t('category')}<input type="text" class="oCat" list="catList" value="${esc(o.category || '')}" ${locked ? 'disabled' : ''} placeholder="${t('categoryPh')}"></label>
+      <div class="opt-subhead" data-grp>${t('optGroupPresenter')}</div>
+      <div class="opt-card-grid" data-grp>
+        <label class="f" data-f="group">${t('groupName')}<select class="oGroup" ${locked ? 'disabled' : ''}>${groupOpts(o.group_name || '')}</select></label>
+        <label class="f" data-f="cat">${t('category')}<input type="text" class="oCat" list="catList" value="${esc(o.category || '')}" ${locked ? 'disabled' : ''} placeholder="${t('categoryPh')}"></label>
       </div>
-      <div class="opt-person"><span class="pi" aria-hidden="true">${ic('user')}</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div>
+      <div class="opt-person" data-f="person"><span class="pi" aria-hidden="true">${ic('user')}</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div>
     </div></details>
     </div></div>`;
   const presetCard = (v) => `<button type="button" class="preset-card ${(tp.preset || '') === v ? 'on' : ''}" data-preset="${v}" ${locked ? 'disabled' : ''} aria-pressed="${(tp.preset || '') === v}"><b>${t('pc_' + (v || 'custom'))}</b><span>${t('pcd_' + (v || 'custom'))}</span></button>`;
@@ -662,7 +671,7 @@ function editTopic(id) {
       ${id ? `<button type="button" class="btn ghost sm" id="dupT">${t('duplicate')}</button><button type="button" class="btn danger sm" id="delT" ${tp.status === 'open' ? 'disabled' : ''}>${t('delete')}</button>` : ''}</div>
     <div class="grid" style="gap:10px"><h3 style="margin:0">${t('pickPreset')}</h3>
       <input type="hidden" id="fPreset" value="${esc(tp.preset || '')}">
-      <div class="preset-cards">${['dept_presentation', 'costume_contest', 'yes_no', 'free_poll', ''].map(presetCard).join('')}</div>
+      <div class="preset-cards">${['dept_presentation', 'costume_contest', 'gender_contest', 'yes_no', 'free_poll', ''].map(presetCard).join('')}</div>
       <div class="hint">${t('presetHint')}</div></div>
     <div class="grid" style="gap:10px"><h3 style="margin:0">${t('secName')}</h3>
       <label class="f">${t('titleTh')}<input id="fTitle" type="text" value="${esc(tp.title)}" required></label>
@@ -673,8 +682,9 @@ function editTopic(id) {
     <div class="grid" style="gap:10px"><h3 style="margin:0">${t('secOptions')}</h3>
       ${locked ? `<div class="badge warn">${t('optionsLocked')}</div>` : ''}
       <div class="hint">${ic('user')} ${t('personHint')}</div>
+      <label class="check"><input type="checkbox" id="showAllF">${t('showAllFields')}</label>
       <div id="opts" class="grid" style="gap:10px">${tp.options.map(optRow).join('')}</div>
-      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD">${ic('users')}${t('fillGroups')} (${A.depts.length})</button></div>`}</div>
+      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD" ${tp.preset === 'gender_contest' ? 'hidden' : ''}>${ic('users')}${t('fillGroups')} (${A.depts.length})</button><button type="button" class="btn ghost sm" id="genG" ${tp.preset === 'gender_contest' ? '' : 'hidden'}>${ic('users')}${t('genFromRoster')}</button></div>`}</div>
     <details class="fold"><summary>${t('secAdvanced')}</summary><div class="fold-body">
     <fieldset><legend>${t('ballot')}</legend>
       <div class="grid g3">
@@ -710,6 +720,20 @@ function editTopic(id) {
     if (del) del.onclick = () => { row.remove(); renumber(); };
   });
   bindRows();
+  const applyFields = () => {
+    const set = PRESET_FIELDS[$('#fPreset').value];
+    const all = !set || $('#showAllF').checked;
+    $$('.opt-card', optsEl).forEach((row) => {
+      $$('[data-f]', row).forEach((el) => {
+        const filled = $$('input, select', el).concat(el.matches('input') ? [el] : []).some((i) => i.value && i.value.trim());
+        el.hidden = !(all || set.includes(el.dataset.f) || filled);
+      });
+      $$('[data-grp]', row).forEach((g) => { g.hidden = false; });
+      const grid = $('.opt-card-grid[data-grp]', row);
+      if (grid) { const none = $$('[data-f]', grid).every((e) => e.hidden); grid.hidden = none; $('.opt-subhead[data-grp]', row).hidden = none; }
+    });
+  };
+  $('#showAllF').onchange = applyFields;
   if ($('#addO')) $('#addO').onclick = () => { optsEl.insertAdjacentHTML('beforeend', optRow({ label: '' }, optsEl.children.length)); bindRows(); $$('.oTh', optsEl).at(-1).focus(); };
   const fillGroups = () => {
     const have = new Set($$('.oGroup', optsEl).map((s) => s.value).filter(Boolean));
@@ -718,13 +742,30 @@ function editTopic(id) {
     renumber(); bindRows();
   };
   if ($('#fillD')) $('#fillD').onclick = fillGroups;
+  // gender contest: one option per active employee whose title was recognised at import, split into ชาย / หญิง
+  if ($('#genG')) $('#genG').onclick = async () => {
+    try {
+      const emps = (await rpc('admin_list_employees')).filter((e) => e.gender);
+      if (!emps.length) { toast(t('genNone'), 'err'); return; }
+      // keep typed rows; drop only blank unsaved ones, and skip people already listed (re-click must not duplicate)
+      $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !$$('input:not([type=checkbox]), textarea', r).some((i) => i.value.trim())) r.remove(); });
+      const have = new Set($$('.opt-card', optsEl).map((r) => `${$('.oCat', r).value.trim()}|${$('.oTh', r).value.trim()}|${$('.oGroup', r).value}`));
+      const sorted = [...emps].sort((a, b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`, 'th'));
+      let n = optsEl.children.length;
+      const make = (g, cat) => sorted.filter((e) => e.gender === g && !have.has(`${cat}|${`${e.first_name} ${e.last_name}`.trim()}|${e.department}`)).map((e) => optRow({ label: `${e.first_name} ${e.last_name}`.trim(), subtitle: e.department, group_name: e.department, category: cat }, n++)).join('');
+      optsEl.insertAdjacentHTML('beforeend', make('M', 'ชาย') + make('F', 'หญิง'));
+      renumber(); bindRows(); syncHints();
+      toast(t('genDone', emps.filter((e) => e.gender === 'M').length, emps.filter((e) => e.gender === 'F').length), 'ok');
+    } catch (e) { fail(e); }
+  };
   const syncHints = () => {
     $('#hType').textContent = t('bth_' + $('#fType').value); $('#hVoter').textContent = t('vmh_' + $('#fVoter').value);
     $('#hScore').textContent = t('smh_' + $('#fScoring').value);
     const filled = $$('.oTh', optsEl).filter((i) => i.value.trim()).length;
     $('#saveNote').textContent = !$('#fTitle').value.trim() ? t('needTitle') : $('#fType').value !== 'yes_no' && filled < 2 ? t('needTwoOptions') : '';
   };
-  $('#tForm').addEventListener('input', syncHints); $('#tForm').addEventListener('change', syncHints); $('#tForm').addEventListener('click', () => setTimeout(syncHints));
+  const syncAll = () => { syncHints(); applyFields(); };
+  $('#tForm').addEventListener('input', syncHints); $('#tForm').addEventListener('change', syncHints); $('#tForm').addEventListener('click', () => setTimeout(syncAll));
   $$('.preset-card').forEach((c) => { c.onclick = () => {
     const v = c.dataset.preset; $('#fPreset').value = v;
     $$('.preset-card').forEach((x) => { x.classList.toggle('on', x === c); x.setAttribute('aria-pressed', String(x === c)); });
@@ -732,11 +773,13 @@ function editTopic(id) {
     if (p) {
       $('#fType').value = p.ballot_type; $('#fScoring').value = p.scoring_mode;
       $('#fVoter').value = p.voter_mode; $('#fBlock').checked = p.block_self_group;
+      if ($('#genG')) $('#genG').hidden = v !== 'gender_contest';
+      if ($('#fillD')) $('#fillD').hidden = v === 'gender_contest';
       if (v === 'dept_presentation' && !$$('.opt-card', optsEl).some((r) => $('.oTh', r).value.trim())) fillGroups();
     }
-    syncHints();
+    syncHints(); applyFields();
   }; });
-  syncHints();
+  syncHints(); applyFields();
   if ($('#dupT')) $('#dupT').onclick = async () => { try { const nid = await rpc('admin_duplicate_topic', { p_topic: id }); adoptTopic(nid); await loadTopics(); A.editing = nid; viewTopics(); } catch (e) { fail(e); } };
   if ($('#delT')) $('#delT').onclick = async () => {
     if (!await ask({ title: t('delete'), body: esc(t('confirmDelete')) + `<br><b>${esc(tTitle(tp))}</b>`, ok: t('delete'), danger: true })) return;
@@ -786,6 +829,16 @@ const HEAD_RX = {
   last_name: /^(last\s*_?name|surname|family\s*name|นามสกุล)$/i,
   full_name: /^(full\s*_?name|ชื่อ\s*-?\s*นามสกุล|ชื่อ-สกุล|ชื่อสกุล)$/i,
   department: /^(dept|department|section|แผนก|ฝ่าย|หน่วยงาน|ส่วนงาน)$/i,
+  title: /^(title|prefix|gender|sex|คำนำหน้า|คำนำหน้าชื่อ|เพศ)$/i,
+};
+// short titles need a space after them, so names like นายิกา / นางนวล are not cut
+const PREFIX_RX = /^(?:(นางสาว|น\.ส\.|ดร\.|Mr\.|Mrs\.|Ms\.|Dr\.)\s*|(นาง|นาย|คุณ|Mr|Mrs|Ms|Miss|Dr)\s+)/i;
+// นาย / Mr / M → 'M'; นางสาว / นาง / น.ส. / Mrs / Ms / Miss / F → 'F'; anything else → '' (not in gender contests)
+const genderOf = (p) => {
+  const x = String(p || '').trim().replace(/\.$/, '').toLowerCase();
+  if (['นาย', 'mr', 'm', 'ชาย', 'male'].includes(x)) return 'M';
+  if (['นางสาว', 'นาง', 'น.ส', 'mrs', 'ms', 'miss', 'f', 'หญิง', 'female'].includes(x)) return 'F';
+  return '';
 };
 async function viewEmployees() {
   const v = $('#view');
@@ -794,7 +847,7 @@ async function viewEmployees() {
     <div id="impBox"></div>
     <div class="grid g2" style="margin-top:16px"><div class="card"><h2>${t('departments')}</h2><div class="tablewrap"><table><thead><tr><th>${t('department')}</th><th class="num">${t('people')}</th></tr></thead><tbody id="dBody"></tbody></table></div></div>
     <div class="card"><div class="row"><h2 style="margin:0">${t('current')}</h2><input type="search" id="eSearch" placeholder="${t('search')}" style="max-width:260px;margin-left:auto"></div>
-    <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>${t('empCode')}</th><th>${t('firstName')}</th><th>${t('lastName')}</th><th>${t('department')}</th></tr></thead><tbody id="eBody"></tbody></table></div></div></div>`;
+    <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>${t('empCode')}</th><th>${t('firstName')}</th><th>${t('lastName')}</th><th>${t('department')}</th><th>${t('gender')}</th></tr></thead><tbody id="eBody"></tbody></table></div></div></div>`;
   $('#tpl').onclick = async () => {
     try {
       const f = await window.kcs.xlsx.template();
@@ -810,7 +863,7 @@ async function viewEmployees() {
     const draw = () => {
       const q = $('#eSearch').value.trim().toLowerCase();
       $('#eBody').innerHTML = emps.filter((e) => !q || `${e.emp_code} ${e.first_name} ${e.last_name} ${e.department}`.toLowerCase().includes(q)).slice(0, 500)
-        .map((e) => `<tr><td class="mono">${esc(e.emp_code)}</td><td>${esc(e.first_name)}</td><td>${esc(e.last_name)}</td><td>${esc(e.department)}</td></tr>`).join('');
+        .map((e) => `<tr><td class="mono">${esc(e.emp_code)}</td><td>${esc(e.first_name)}</td><td>${esc(e.last_name)}</td><td>${esc(e.department)}</td><td>${e.gender ? t('gender_' + e.gender) : '<span class="muted">—</span>'}</td></tr>`).join('');
     };
     $('#eSearch').oninput = draw; draw();
   } catch (e) { fail(e); }
@@ -828,27 +881,27 @@ function drawImport(autoMap) {
   }
   const cols = Math.max(...d.rows.map((r) => r.length));
   const colName = (i) => (d.hasHeader ? d.rows[0][i] : '') || `#${i + 1}`;
-  const sel = (k) => `<label class="f">${t({ emp_code: 'empCode', first_name: 'firstName', last_name: 'lastName', full_name: 'fullName', department: 'department' }[k])}
+  const sel = (k) => `<label class="f">${t({ emp_code: 'empCode', first_name: 'firstName', last_name: 'lastName', full_name: 'fullName', department: 'department', title: 'titlePrefix' }[k])}
     <select data-map="${k}"><option value="-1">${t('notUsed')}</option>${Array.from({ length: cols }, (_, i) => `<option value="${i}" ${d.map[k] === i ? 'selected' : ''}>${esc(colName(i))}</option>`).join('')}</select></label>`;
   const rows = parseImport();
   const bad = rows.filter((r) => r.err).length;
   box.innerHTML = `<div class="card grid"><div class="row"><h2 style="margin:0">${t('preview')} — ${esc(d.file)} (${esc(d.sheet)})</h2><span class="spacer"></span>
     <label class="check"><input type="checkbox" id="hdr" ${d.hasHeader ? 'checked' : ''}>${t('headerRow')}</label></div>
-    <div><h3>${t('colMap')}</h3><div class="grid" style="grid-template-columns:repeat(5,1fr)">${['emp_code', 'first_name', 'last_name', 'full_name', 'department'].map(sel).join('')}</div></div>
-    <div class="row"><span class="badge open">${rows.length - bad} ${t('rowsOk')}</span>${bad ? `<span class="badge warn">${bad} ${t('rowsErr')}</span>` : ''}<span class="spacer"></span>
+    <div><h3>${t('colMap')}</h3><div class="grid" style="grid-template-columns:repeat(3,1fr)">${['emp_code', 'title', 'first_name', 'last_name', 'full_name', 'department'].map(sel).join('')}</div></div>
+    <div class="row"><span class="badge open">${rows.length - bad} ${t('rowsOk')}</span>${bad ? `<span class="badge warn">${bad} ${t('rowsErr')}</span>` : ''}<span class="badge">${t('genderCount', rows.filter((r) => r.gender === 'M').length, rows.filter((r) => r.gender === 'F').length, rows.filter((r) => !r.gender).length)}</span><span class="spacer"></span>
       <span class="small muted">${t('replaceHint')}</span>
       <button class="btn ghost" id="doMerge" ${bad || !rows.length ? 'disabled' : ''}>${t('merge')}</button><button class="btn warn" id="doReplace" ${bad || !rows.length ? 'disabled' : ''}>${t('replace')}</button>
       <button class="btn ghost" id="impCancel">${t('cancel')}</button></div>
     ${bad ? `<div class="err">${t('fixErrors')}</div>` : ''}
-    <div class="tablewrap"><table><thead><tr><th>#</th><th>${t('empCode')}</th><th>${t('firstName')}</th><th>${t('lastName')}</th><th>${t('department')}</th><th></th></tr></thead>
-    <tbody>${rows.sort((a, b) => (b.err ? 1 : 0) - (a.err ? 1 : 0)).slice(0, 400).map((r) => `<tr class="${r.err ? 'bad' : ''}"><td class="muted">${r.line}</td><td class="mono">${esc(r.emp_code)}</td><td>${esc(r.first_name)}</td><td>${esc(r.last_name)}</td><td>${esc(r.department)}</td><td>${r.err ? `<b style="color:var(--danger)">${esc(r.err)}</b>` : '✓'}</td></tr>`).join('')}</tbody></table></div></div>`;
+    <div class="tablewrap"><table><thead><tr><th>#</th><th>${t('empCode')}</th><th>${t('firstName')}</th><th>${t('lastName')}</th><th>${t('department')}</th><th>${t('gender')}</th><th></th></tr></thead>
+    <tbody>${rows.sort((a, b) => (b.err ? 1 : 0) - (a.err ? 1 : 0)).slice(0, 400).map((r) => `<tr class="${r.err ? 'bad' : ''}"><td class="muted">${r.line}</td><td class="mono">${esc(r.emp_code)}</td><td>${esc(r.first_name)}</td><td>${esc(r.last_name)}</td><td>${esc(r.department)}</td><td>${r.gender ? t('gender_' + r.gender) : '<span class="muted">—</span>'}</td><td>${r.err ? `<b style="color:var(--danger)">${esc(r.err)}</b>` : '✓'}</td></tr>`).join('')}</tbody></table></div></div>`;
   $$('[data-map]', box).forEach((s) => { s.onchange = () => { d.map[s.dataset.map] = Number(s.value); drawImport(false); }; });
   $('#hdr').onchange = (e) => { d.hasHeader = e.target.checked; drawImport(false); };
   $('#impCancel').onclick = () => { A.importData = null; box.innerHTML = ''; };
   const run = async (mode) => {
     if (mode === 'replace' && !await ask({ title: t('replace'), body: esc(t('confirmReplace', rows.length)), ok: t('replace'), danger: true })) return;
     try {
-      const r = await rpc('admin_import_employees', { p_rows: rows.map(({ emp_code, first_name, last_name, department }) => ({ emp_code, first_name, last_name, department })), p_mode: mode });
+      const r = await rpc('admin_import_employees', { p_rows: rows.map(({ emp_code, first_name, last_name, department, gender }) => ({ emp_code, first_name, last_name, department, gender })), p_mode: mode });
       toast(t('imported', r), 'ok'); A.importData = null; viewEmployees();
     } catch (e) { fail(e); }
   };
@@ -861,11 +914,17 @@ function parseImport() {
   const get = (r, k) => (m[k] >= 0 ? String(r[m[k]] ?? '').trim() : '');
   const out = body.map((r, i) => {
     let first = get(r, 'first_name'); let last = get(r, 'last_name');
+    let prefix = get(r, 'title');
     if (!first && m.full_name >= 0) {
-      const full = get(r, 'full_name').replace(/^(นาย|นางสาว|นาง|น\.ส\.|Mr\.?|Mrs\.?|Ms\.?|Miss)\s*/i, '');
+      let full = get(r, 'full_name');
+      const pm = full.match(PREFIX_RX);
+      if (pm) { if (!prefix) prefix = pm[1] || pm[2]; full = full.slice(pm[0].length); }
       const sp = full.search(/\s/); first = sp > 0 ? full.slice(0, sp) : full; last = sp > 0 ? full.slice(sp + 1).trim() : '';
     }
-    return { line: i + (d.hasHeader ? 2 : 1), emp_code: get(r, 'emp_code'), first_name: first, last_name: last, department: get(r, 'department') };
+    // "นาย สมชาย" in the first-name column: only strip when a space follows, so real names starting with นาย… stay intact
+    const fm = first.match(/^(นางสาว|นาง|นาย|น\.ส\.)\s+/);
+    if (fm) { if (!prefix) prefix = fm[1]; first = first.slice(fm[0].length); }
+    return { line: i + (d.hasHeader ? 2 : 1), emp_code: get(r, 'emp_code'), first_name: first, last_name: last, department: get(r, 'department'), gender: genderOf(prefix) };
   });
   const seen = new Map();
   out.forEach((r) => seen.set(r.emp_code, (seen.get(r.emp_code) || 0) + 1));

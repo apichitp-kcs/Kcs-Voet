@@ -184,12 +184,13 @@ async function writeTemplate(file) {
   const ws = wb.addWorksheet('employees');
   ws.columns = [
     { header: 'emp_code', key: 'c', width: 14 },
+    { header: 'คำนำหน้า', key: 't', width: 12 },
     { header: 'first_name', key: 'f', width: 20 },
     { header: 'last_name', key: 'l', width: 20 },
     { header: 'department', key: 'd', width: 24 },
   ];
-  ws.addRow(['10001', 'สมชาย', 'ใจดี', 'ฝ่ายผลิต']);
-  ws.addRow(['10002', 'สมหญิง', 'รักงาน', 'ฝ่ายบัญชี']);
+  ws.addRow(['10001', 'นาย', 'สมชาย', 'ใจดี', 'ฝ่ายผลิต']);
+  ws.addRow(['10002', 'นางสาว', 'สมหญิง', 'รักงาน', 'ฝ่ายบัญชี']);
   ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2A3890' } };
   await wb.xlsx.writeFile(file);

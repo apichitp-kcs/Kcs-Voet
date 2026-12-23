@@ -141,7 +141,7 @@
   const S = {
     lang: (params.get('lang') || localStorage.getItem('kcs-lang') || 'th') === 'en' ? 'en' : 'th',
     step: 'loading', topics: [], topic: null, voters: [], me: null,
-    answers: {}, catIndex: 0, query: '', dept: '', requestId: null, error: null, busy: false,
+    answers: {}, catIndex: 0, optQuery: '', query: '', dept: '', requestId: null, error: null, busy: false,
   };
   const t = (k) => T[S.lang][k];
   const app = document.getElementById('app');
@@ -184,7 +184,7 @@
   const optionById = (id) => (S.topic?.options || []).find((o) => o.id === id);
 
   function resetAnswers() {
-    S.answers = {}; S.catIndex = 0;
+    S.answers = {}; S.catIndex = 0; S.optQuery = '';
     categories().forEach((c) => {
       const type = typeOf();
       S.answers[c.key] = type === 'multi' || type === 'ranked' ? [] : type === 'stars' ? {} : null;
@@ -338,7 +338,7 @@
       const max = maxStars();
       return `<div class="hint-line">${t('starsHint')(max)}</div><div class="option-list">${opts.map((o) => {
         const si = selfInfo(o); const val = (ans && ans[o.id]) || 0;
-        return `<div class="option star-option ${si.blocked ? 'blocked' : ''}">
+        return `<div class="option star-option ${si.blocked ? 'blocked' : ''}" data-id="${o.id}">
           <div class="star-opt-head">${optionBody(o)}${si.self ? `<span class="tag">${t('yourGroupTag')}</span>` : ''}${si.blocked ? `<span class="tag warn-tag">${t('blockedSelf')}</span>` : ''}</div>
           <div class="stars" role="group" aria-label="${esc(label(o))}">
             ${Array.from({ length: max }, (_, i) => i + 1).map((v) => `<button type="button" class="star ${v <= val ? 'on' : ''}" data-act="star" data-id="${o.id}" data-v="${v}" ${si.blocked ? 'disabled' : ''} aria-label="${t('stars')(v)}">${svg(ICO.star)}</button>`).join('')}
@@ -450,6 +450,7 @@
       const nextAct = isLast ? 'review' : 'nextCat';
       return `${stepHeader(t('step2'))}
         ${cats.length > 1 ? `<div class="cat-bar"><span class="pill">${esc(t('categoryOf')(S.catIndex + 1, cats.length))}</span><strong>${esc(catLabel(cat.name))}</strong></div>` : ''}
+        ${optionsOf(key).length > 12 ? `<div class="search"><input id="oq" type="search" inputmode="search" autocomplete="off" spellcheck="false" placeholder="${t('searchPh')}" value="${esc(S.optQuery)}" aria-label="${t('searchPh')}"></div>` : ''}
         ${renderOptions()}
         <div class="sticky-actions">
           <button class="btn ghost" data-act="${backAct}">${t('back')}</button>
@@ -484,7 +485,20 @@
     app.innerHTML = v();
     app.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', onAction));
     if (S.step === 'names') bindNames();
+    if (S.step === 'choose') bindOptSearch();
     if (preserveScroll) window.scrollTo({ top: y }); else window.scrollTo({ top: 0 });
+  }
+
+  // Many options (e.g. a roster contest): filter the buttons already on screen, so selections are untouched.
+  function bindOptSearch() {
+    const q = document.getElementById('oq');
+    if (!q) return;
+    const apply = () => {
+      const nq = norm(S.optQuery);
+      app.querySelectorAll('.option[data-id]').forEach((el) => { el.hidden = !!nq && !norm(el.textContent).includes(nq); });
+    };
+    q.addEventListener('input', () => { S.optQuery = q.value; apply(); });
+    apply();
   }
 
   function bindNames() {
@@ -556,10 +570,10 @@
       }
       case 'nextCat':
         if (!validCategory(key)) return;
-        S.catIndex = Math.min(S.catIndex + 1, categories().length - 1);
+        S.catIndex = Math.min(S.catIndex + 1, categories().length - 1); S.optQuery = '';
         return render();
       case 'prevCat':
-        S.catIndex = Math.max(S.catIndex - 1, 0);
+        S.catIndex = Math.max(S.catIndex - 1, 0); S.optQuery = '';
         return render();
       case 'toChoose':
         S.step = S.error === 'ALREADY_VOTED' ? 'names' : 'choose'; S.error = null;
@@ -626,6 +640,12 @@
         person_title: i % 4 === 2 ? null : 'ผู้จัดการแผนก' + d,
       })),
     };
+    // ?demo=1&gender=1 → male/female roster contest (options are staff, ชาย first)
+    if (params.get('gender') === '1') {
+      topic.title = 'โหวต ชาย / หญิง ยอดนิยม'; topic.title_en = 'Most popular — male / female'; topic.scoring_mode = 'raw';
+      topic.options = ['ชาย', 'หญิง'].flatMap((cat, c) => voters.filter((_, i) => i % 2 === c).map((v) => ({
+        id: 'g-' + v.id, label: fullName(v), category: cat, subtitle: v.department, group_name: v.department })));
+    }
     return { voters, topic };
   })();
   async function demoRpc(fn, args) {

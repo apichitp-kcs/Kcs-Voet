@@ -168,3 +168,5 @@ h2, .h2 { font-size: 20px; margin: 6px 0 14px; font-weight: 600; }
 .review-cat:first-of-type { border-top: 0; }
 .review .small-choice { font-size: 19px; margin: 2px 0 6px; }
 .review .small-choice b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--blue); color: #fff; font-size: 13px; margin-right: 4px; }
+
+.option[hidden] { display: none; }

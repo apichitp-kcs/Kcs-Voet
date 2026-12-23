@@ -241,3 +241,6 @@ table.audit td { vertical-align: top; }
 /* live: status + controls stay visible while scrolling */
 .live-top { position: sticky; top: -24px; z-index: 5; margin: -24px -28px 16px; padding: 24px 28px 12px; background: var(--bg); }
 .live-top .head { margin-bottom: 12px; }
+
+/* template-specific option fields */
+.opt-card [data-f][hidden], .opt-card [data-grp][hidden] { display: none; }

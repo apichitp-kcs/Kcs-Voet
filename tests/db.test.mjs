@@ -673,6 +673,33 @@ describe('access control and existing features', () => {
     assert.equal(Number(n), 0);
   });
 
+  test('gender roster contest: import keeps gender, voter picks M then F, one vote per name', async () => {
+    const db = await freshDb();
+    const imp = (rows) => asAdmin(db, () => rpc(db, `select admin_import_employees($1::jsonb, 'merge') as r`, [JSON.stringify(rows)]));
+    await assert.rejects(imp([{ emp_code: '1', first_name: 'a', department: 'X', gender: 'Z' }]), /BAD_GENDER/);
+    await imp([
+      { emp_code: '1', first_name: 'Som', department: 'X', gender: 'M' },
+      { emp_code: '2', first_name: 'Sue', department: 'Y', gender: 'F' },
+      { emp_code: '3', first_name: 'Dr', department: 'Y' },
+    ]);
+    await imp([{ emp_code: '3', first_name: 'Dr', department: 'Y' }, { emp_code: '1', first_name: 'Som', department: 'X' }]); // no gender: keeps stored value
+    const list = await asAdmin(db, () => rpc(db, 'select * from admin_list_employees()'));
+    assert.deepEqual(Object.fromEntries(list.map((e) => [e.emp_code, e.gender])), { 1: 'M', 2: 'F', 3: null });
+    await assert.rejects(asAnon(db, () => rpc(db, 'select * from admin_list_employees()')), /permission denied/);
+
+    const [voter] = await rpc(db, `select id from employees where emp_code = '3'`);
+    const t = await createTopic(db, {
+      title: 'M/F', preset: 'gender_contest', ballot_type: 'single', scoring_mode: 'raw', voter_mode: 'roster',
+      options: [{ label: 'Som', label_en: 'Som', category: 'ชาย', group_name: 'X' }, { label: 'Sue', label_en: 'Sue', category: 'หญิง', group_name: 'Y' }],
+    });
+    assert.equal((await submit(db, t.id, voter.id, [sel(t.opt.Som)])).code, 'BAD_BALLOT'); // must vote both sides
+    assert.equal((await submit(db, t.id, voter.id, [sel(t.opt.Som), sel(t.opt.Sue)])).ok, true);
+    assert.equal((await submit(db, t.id, voter.id, [sel(t.opt.Som), sel(t.opt.Sue)])).code, 'ALREADY_VOTED');
+    const s = await stats(db, t.id);
+    assert.equal(s.by.Som.rank, 1);
+    assert.equal(s.by.Sue.rank, 1); // separate rank per category
+  });
+
   test('keep-alive still works and hides personal data', async () => {
     const db = await freshDb();
     await seedEmployees(db, { A: 1 });
