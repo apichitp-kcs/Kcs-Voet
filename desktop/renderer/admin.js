@@ -614,6 +614,9 @@ const PRESET_VALUES = {
   yes_no: { ballot_type: 'yes_no', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
   free_poll: { ballot_type: 'single', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
   gender_contest: { ballot_type: 'single', scoring_mode: 'raw', voter_mode: 'roster', block_self_group: false },
+  pick_many: { ballot_type: 'multi', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
+  ranking: { ballot_type: 'ranked', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
+  star_rating: { ballot_type: 'stars', scoring_mode: 'raw', voter_mode: 'open', block_self_group: false },
 };
 // Option fields each template uses (label is always shown). A field that already holds a value is never hidden.
 const PRESET_FIELDS = {
@@ -622,7 +625,12 @@ const PRESET_FIELDS = {
   gender_contest: ['sub', 'group', 'cat'],
   yes_no: ['en'],
   free_poll: ['num', 'en', 'sub', 'img'],
+  pick_many: ['num', 'en', 'sub', 'img'],
+  ranking: ['num', 'en', 'sub', 'img'],
+  star_rating: ['num', 'en', 'sub', 'img'],
 };
+const MALE_RX = /^(m|male|ชาย)$/i, FEMALE_RX = /^(f|female|หญิง)$/i;
+const rowFilled = (r) => $$('input:not([type=checkbox]), textarea', r).some((i) => i.value.trim());
 function editTopic(id) {
   A.editing = id;
   drawTopicList();
@@ -635,8 +643,10 @@ function editTopic(id) {
   const cfg = tp.ballot_config || {};
   const groups = [...new Set([...(A.depts || []).map((d) => d.department), ...tp.options.map((o) => o.group_name).filter(Boolean)])].sort();
   const cats = [...new Set(tp.options.map((o) => o.category).filter(Boolean))];
+  // keep the spelling a saved topic already uses (e.g. M / F), so one side never splits into two categories
+  const MALE = cats.find((c) => MALE_RX.test(c)) || 'ชาย', FEMALE = cats.find((c) => FEMALE_RX.test(c)) || 'หญิง';
   const groupOpts = (sel) => `<option value="">${t('none')}</option>${groups.map((g) => `<option value="${esc(g)}" ${g === sel ? 'selected' : ''}>${esc(g)}</option>`).join('')}`;
-  const optFilled = (o) => [o.label_en, o.subtitle, o.subtitle_en, o.image_url, o.group_name, o.category, o.person_name, o.person_title].some(Boolean);
+  const optFilled = (o) => [o.label_en, o.subtitle, o.subtitle_en, o.group_name, o.person_name, o.person_title].some(Boolean);
   const optRow = (o, i) => `<div class="opt-card" data-id="${o.id || ''}">
     <div class="opt-card-head">
       <span class="n" aria-hidden="true">${i + 1}</span>
@@ -647,18 +657,21 @@ function editTopic(id) {
       <button type="button" class="btn ghost icon" data-down aria-label="down">${ic('down')}</button>
       ${locked ? '' : `<button type="button" class="btn danger icon" data-del aria-label="delete">${ic('x')}</button>`}</div>
     <div class="opt-card-body">
+    <div class="opt-card-grid">
+      <label class="f" data-f="img">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
+      <div class="opt-cat" data-f="cat"><label class="f">${t('category')}<input type="text" class="oCat" list="catList" value="${esc(o.category || '')}" ${locked ? 'disabled' : ''} placeholder="${t('categoryPh')}"></label>
+        ${locked ? '' : `<div class="row">${[MALE, FEMALE].map((c) => `<button type="button" class="btn ghost sm" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>`}</div>
+    </div>
     <details class="fold" ${optFilled(o) ? 'open' : ''}><summary>${t('optMore')}</summary><div class="fold-body">
       <div class="opt-subhead">${t('optGroupDisplay')}</div>
       <div class="opt-card-grid">
         <label class="f" data-f="en">${t('labelEn')}<input type="text" class="oEn" value="${esc(o.label_en || '')}"></label>
         <label class="f" data-f="sub">${t('subtitleTh')}<input type="text" class="oSub" value="${esc(o.subtitle || '')}"></label>
         <label class="f" data-f="sub">${t('subtitleEn')}<input type="text" class="oSubEn" value="${esc(o.subtitle_en || '')}"></label>
-        <label class="f span2" data-f="img">${t('imageUrl')}<input type="url" class="oImg" value="${esc(o.image_url || '')}" placeholder="https://…"></label>
       </div>
       <div class="opt-subhead" data-grp>${t('optGroupPresenter')}</div>
       <div class="opt-card-grid" data-grp>
         <label class="f" data-f="group">${t('groupName')}<select class="oGroup" ${locked ? 'disabled' : ''}>${groupOpts(o.group_name || '')}</select></label>
-        <label class="f" data-f="cat">${t('category')}<input type="text" class="oCat" list="catList" value="${esc(o.category || '')}" ${locked ? 'disabled' : ''} placeholder="${t('categoryPh')}"></label>
       </div>
       <div class="opt-person" data-f="person"><span class="pi" aria-hidden="true">${ic('user')}</span><input type="text" class="oName" maxlength="120" value="${esc(o.person_name || '')}" placeholder="${t('personName')}"><input type="text" class="oPos" maxlength="120" value="${esc(o.person_title || '')}" placeholder="${t('personTitle')}"></div>
     </div></details>
@@ -671,8 +684,11 @@ function editTopic(id) {
       ${id ? `<button type="button" class="btn ghost sm" id="dupT">${t('duplicate')}</button><button type="button" class="btn danger sm" id="delT" ${tp.status === 'open' ? 'disabled' : ''}>${t('delete')}</button>` : ''}</div>
     <div class="grid" style="gap:10px"><h3 style="margin:0">${t('pickPreset')}</h3>
       <input type="hidden" id="fPreset" value="${esc(tp.preset || '')}">
-      <div class="preset-cards">${['dept_presentation', 'costume_contest', 'gender_contest', 'yes_no', 'free_poll', ''].map(presetCard).join('')}</div>
-      <div class="hint">${t('presetHint')}</div></div>
+      <div class="preset-cards">${['dept_presentation', 'costume_contest', 'gender_contest', 'free_poll', 'pick_many', 'ranking', 'star_rating', 'yes_no', ''].map(presetCard).join('')}</div>
+      <div class="hint">${t('presetHint')}</div>
+      <label class="f" data-cfg="multi">${t('maxChoices')}<input id="fMaxC" type="number" min="1" max="50" value="${Number(cfg.max_choices || 3)}"></label>
+      <label class="f" data-cfg="ranked">${t('rankPoints')}<input id="fRankP" type="text" value="${esc((cfg.rank_points || [3, 2, 1]).join(','))}"></label>
+      <label class="f" data-cfg="stars">${t('maxStars')}<input id="fMaxS" type="number" min="1" max="10" value="${Number(cfg.max_stars || 5)}"></label></div>
     <div class="grid" style="gap:10px"><h3 style="margin:0">${t('secName')}</h3>
       <label class="f">${t('titleTh')}<input id="fTitle" type="text" value="${esc(tp.title)}" required></label>
       <label class="f">${t('descTh')}<textarea id="fDesc">${esc(tp.description || '')}</textarea></label>
@@ -681,10 +697,12 @@ function editTopic(id) {
         <label class="f">${t('descEn')}<textarea id="fDescEn">${esc(tp.description_en || '')}</textarea></label></div></details></div>
     <div class="grid" style="gap:10px"><h3 style="margin:0">${t('secOptions')}</h3>
       ${locked ? `<div class="badge warn">${t('optionsLocked')}</div>` : ''}
-      <div class="hint">${ic('user')} ${t('personHint')}</div>
+      <div class="hint" id="ynNote" hidden></div>
+      <div id="optEdit" class="grid" style="gap:10px">
+      <div class="hint" id="personHint">${ic('user')} ${t('personHint')}</div>
       <label class="check"><input type="checkbox" id="showAllF">${t('showAllFields')}</label>
       <div id="opts" class="grid" style="gap:10px">${tp.options.map(optRow).join('')}</div>
-      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD" ${tp.preset === 'gender_contest' ? 'hidden' : ''}>${ic('users')}${t('fillGroups')} (${A.depts.length})</button><button type="button" class="btn ghost sm" id="genG" ${tp.preset === 'gender_contest' ? '' : 'hidden'}>${ic('users')}${t('genFromRoster')}</button></div>`}</div>
+      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD" ${tp.preset === 'gender_contest' ? 'hidden' : ''}>${ic('users')}${t('fillGroups')} (${A.depts.length})</button><button type="button" class="btn ghost sm" id="genG" ${tp.preset === 'gender_contest' ? '' : 'hidden'}>${ic('users')}${t('genFromRoster')}</button></div>`}</div></div>
     <details class="fold"><summary>${t('secAdvanced')}</summary><div class="fold-body">
     <fieldset><legend>${t('ballot')}</legend>
       <div class="grid g3">
@@ -693,12 +711,7 @@ function editTopic(id) {
         <label class="f">${t('scoringMode')}<select id="fScoring" ${locked ? 'disabled' : ''}>${selOpts(['raw', 'group_weighted'], tp.scoring_mode, 'sm_')}</select><span class="sel-hint" id="hScore"></span></label>
       </div>
       <label class="check"><input type="checkbox" id="fBlock" ${tp.block_self_group ? 'checked' : ''} ${locked ? 'disabled' : ''}>${t('blockSelf')}</label>
-      <div class="grid g3">
-        <label class="f">${t('maxChoices')}<input id="fMaxC" type="number" min="1" max="50" value="${Number(cfg.max_choices || 3)}" ${locked ? 'disabled' : ''}></label>
-        <label class="f">${t('rankPoints')}<input id="fRankP" type="text" value="${esc((cfg.rank_points || [3, 2, 1]).join(','))}" ${locked ? 'disabled' : ''}></label>
-        <label class="f">${t('maxStars')}<input id="fMaxS" type="number" min="1" max="10" value="${Number(cfg.max_stars || 5)}" ${locked ? 'disabled' : ''}></label>
-      </div>
-      <div class="hint">${t('configHint')}</div></fieldset>
+      </fieldset>
     <fieldset><legend>${t('schedule')}</legend><div class="grid g2">
       <label class="f">${t('openAt')}<input id="fOpen" type="datetime-local" value="${toLocalInput(tp.open_at)}"></label>
       <label class="f">${t('closeAt')}<input id="fClose" type="datetime-local" value="${toLocalInput(tp.close_at)}"></label></div>
@@ -718,6 +731,10 @@ function editTopic(id) {
     up.onclick = () => { if (row.previousElementSibling) optsEl.insertBefore(row, row.previousElementSibling); renumber(); };
     down.onclick = () => { if (row.nextElementSibling) optsEl.insertBefore(row.nextElementSibling, row); renumber(); };
     if (del) del.onclick = () => { row.remove(); renumber(); };
+    const cat = $('.oCat', row);
+    $$('[data-cat]', row).forEach((b) => { b.onclick = () => { cat.value = b.dataset.cat; }; });
+    // only in the contests: elsewhere "M" may mean something else, such as a shirt size
+    cat.onchange = () => { if (!['costume_contest', 'gender_contest'].includes($('#fPreset').value)) return; const v = cat.value.trim(); cat.value = MALE_RX.test(v) ? MALE : FEMALE_RX.test(v) ? FEMALE : v; };
   });
   bindRows();
   const applyFields = () => {
@@ -728,17 +745,17 @@ function editTopic(id) {
         const filled = $$('input, select', el).concat(el.matches('input') ? [el] : []).some((i) => i.value && i.value.trim());
         el.hidden = !(all || set.includes(el.dataset.f) || filled);
       });
-      $$('[data-grp]', row).forEach((g) => { g.hidden = false; });
-      const grid = $('.opt-card-grid[data-grp]', row);
-      if (grid) { const none = $$('[data-f]', grid).every((e) => e.hidden); grid.hidden = none; $('.opt-subhead[data-grp]', row).hidden = none; }
+      $$('.opt-card-grid', row).forEach((g) => { g.hidden = $$('[data-f]', g).every((e) => e.hidden); });
+      $('.opt-subhead[data-grp]', row).hidden = $('.opt-card-grid[data-grp]', row).hidden;
     });
+    $('#personHint').hidden = !(all || set.includes('person'));
   };
   $('#showAllF').onchange = applyFields;
   if ($('#addO')) $('#addO').onclick = () => { optsEl.insertAdjacentHTML('beforeend', optRow({ label: '' }, optsEl.children.length)); bindRows(); $$('.oTh', optsEl).at(-1).focus(); };
   const fillGroups = () => {
     const have = new Set($$('.oGroup', optsEl).map((s) => s.value).filter(Boolean));
     groups.filter((g) => !have.has(g)).forEach((g) => optsEl.insertAdjacentHTML('beforeend', optRow({ label: g, group_name: g }, optsEl.children.length)));
-    $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !$$('input:not([type=checkbox]), textarea', r).some((i) => i.value.trim())) r.remove(); });
+    $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !rowFilled(r)) r.remove(); });
     renumber(); bindRows();
   };
   if ($('#fillD')) $('#fillD').onclick = fillGroups;
@@ -748,13 +765,13 @@ function editTopic(id) {
       const emps = (await rpc('admin_list_employees')).filter((e) => e.gender);
       if (!emps.length) { toast(t('genNone'), 'err'); return; }
       // keep typed rows; drop only blank unsaved ones, and skip people already listed (re-click must not duplicate)
-      $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !$$('input:not([type=checkbox]), textarea', r).some((i) => i.value.trim())) r.remove(); });
+      $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !rowFilled(r)) r.remove(); });
       const have = new Set($$('.opt-card', optsEl).map((r) => `${$('.oCat', r).value.trim()}|${$('.oTh', r).value.trim()}|${$('.oGroup', r).value}`));
       const sorted = [...emps].sort((a, b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`, 'th'));
       let n = optsEl.children.length;
       const make = (g, cat) => sorted.filter((e) => e.gender === g && !have.has(`${cat}|${`${e.first_name} ${e.last_name}`.trim()}|${e.department}`)).map((e) => optRow({ label: `${e.first_name} ${e.last_name}`.trim(), subtitle: e.department, group_name: e.department, category: cat }, n++)).join('');
-      optsEl.insertAdjacentHTML('beforeend', make('M', 'ชาย') + make('F', 'หญิง'));
-      renumber(); bindRows(); syncHints();
+      optsEl.insertAdjacentHTML('beforeend', make('M', MALE) + make('F', FEMALE));
+      renumber(); bindRows(); syncAll();
       toast(t('genDone', emps.filter((e) => e.gender === 'M').length, emps.filter((e) => e.gender === 'F').length), 'ok');
     } catch (e) { fail(e); }
   };
@@ -762,9 +779,18 @@ function editTopic(id) {
     $('#hType').textContent = t('bth_' + $('#fType').value); $('#hVoter').textContent = t('vmh_' + $('#fVoter').value);
     $('#hScore').textContent = t('smh_' + $('#fScoring').value);
     const filled = $$('.oTh', optsEl).filter((i) => i.value.trim()).length;
-    $('#saveNote').textContent = !$('#fTitle').value.trim() ? t('needTitle') : $('#fType').value !== 'yes_no' && filled < 2 ? t('needTwoOptions') : '';
+    const type = $('#fType').value;
+    // hidden numbers are disabled too, so a stale value cannot block saving
+    $$('#tForm [data-cfg]').forEach((l) => { l.hidden = l.dataset.cfg !== type; $('input', l).disabled = locked || l.hidden; });
+    // admin_save_topic adds the yes / no / abstain options itself, but only for a new topic saved with none
+    const newYesNo = type === 'yes_no' && !id;
+    const auto = newYesNo && !$$('.opt-card', optsEl).some(rowFilled);
+    $('#optEdit').hidden = auto && $('#fPreset').value === 'yes_no'; $('#ynNote').hidden = !newYesNo; $('#ynNote').textContent = t(auto ? 'ynAuto' : 'ynTyped');
+    $('#saveNote').textContent = !$('#fTitle').value.trim() ? t('needTitle') : !auto && filled < 2 ? t('needTwoOptions') : '';
   };
-  const syncAll = () => { syncHints(); applyFields(); };
+  const form = $('#tForm');
+  // the delayed click handler can fire after saving has already drawn the next form
+  const syncAll = () => { if (!form.isConnected) return; syncHints(); applyFields(); };
   $('#tForm').addEventListener('input', syncHints); $('#tForm').addEventListener('change', syncHints); $('#tForm').addEventListener('click', () => setTimeout(syncAll));
   $$('.preset-card').forEach((c) => { c.onclick = () => {
     const v = c.dataset.preset; $('#fPreset').value = v;

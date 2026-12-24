@@ -106,8 +106,10 @@ details.fold[open] > summary::after { transform: rotate(-135deg); }
 details.fold > .fold-body { padding: 4px 16px 16px; display: grid; gap: 12px; }
 
 /* preset cards */
-.preset-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.preset-card { text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; display: grid; gap: 2px; }
+.preset-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+[data-cfg] { max-width: 360px; }
+.opt-cat { display: grid; gap: 6px; align-content: start; }
+.preset-card { text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; display: grid; gap: 2px; align-content: start; }
 .preset-card:hover:not(:disabled) { border-color: var(--blue-100); background: var(--blue-50); }
 .preset-card.on { border-color: var(--blue); background: var(--blue-50); box-shadow: 0 0 0 3px var(--blue-100); }
 .preset-card:disabled { opacity: .55; cursor: not-allowed; }
@@ -182,24 +184,27 @@ tr.first td { font-weight: 600; }
 .opt-person .pi { text-align: center; opacity: .7; }
 fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px 16px; margin: 0; display: grid; gap: 12px; }
 .grid.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* date fields cannot shrink below ~240px: stack them instead of pushing the save bar off screen */
+#tForm .g2 { grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
 #opts.grid { gap: 16px !important; }
 .opt-card { border: 1.5px solid var(--line); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); overflow: hidden; }
 .opt-card-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--blue-50); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .opt-card-body { padding: 12px; display: grid; gap: 8px; }
-.opt-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.opt-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
 .opt-card-head .n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--blue); color: #fff; font-weight: 700; font-size: 12.5px; }
 .opt-card-head .opt-card-head-label { font-weight: 600; color: var(--blue); font-size: 13.5px; white-space: nowrap; }
-.opt-card-head .oTh { flex: 1; }
+.opt-card-head .oTh { flex: 1 1 200px; }
+/* narrow window: the name and its three buttons take the second line together */
+@media (max-width: 1279px) { .opt-card-head .oTh { flex-basis: calc(100% - 120px); } }
 .opt-card details.fold { border: 0; border-radius: 0; background: none; }
 .opt-card details.fold > summary { padding: 0 0 4px; font-size: 13.5px; font-weight: 500; color: var(--blue); }
 .opt-card details.fold > .fold-body { padding: 4px 0 0; }
 .opt-subhead { font-size: 12.5px; font-weight: 600; color: var(--muted); padding-top: 4px; border-top: 1px dashed var(--line); margin-top: 2px; }
 .fold-body > .opt-subhead:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .opt-card .opt-person { grid-template-columns: 22px 1fr 1fr; }
-.opt-card-grid .span2 { grid-column: span 2; }
 .opt-card .opt-person { grid-column: auto; grid-template-columns: 22px 1fr 1fr; margin-top: 0; }
-@media (max-width: 1200px) { .grid.g3 { grid-template-columns: 1fr; } .opt-card-grid { grid-template-columns: 1fr 1fr; } .opt-card-grid .span2 { grid-column: span 2; } }
-@media (max-width: 720px) { .opt-card-grid, .opt-card .opt-person { grid-template-columns: 1fr; } .opt-card-grid .span2 { grid-column: auto; } .opt-card .opt-person { grid-template-columns: 22px 1fr; } .opt-card .opt-person .oPos { grid-column: 2; } }
+@media (max-width: 1200px) { .grid.g3 { grid-template-columns: 1fr; } .opt-card-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 720px) { .opt-card-grid, .opt-card .opt-person { grid-template-columns: 1fr; } .opt-card .opt-person { grid-template-columns: 22px 1fr; } .opt-card .opt-person .oPos { grid-column: 2; } }
 legend { padding: 0 6px; font-weight: 600; color: var(--blue); }
 .hint { font-size: 12.5px; color: var(--muted); }
 
