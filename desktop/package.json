@@ -1,6 +1,6 @@
 {
   "name": "kcs-vote-desktop",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "description": "KCS Vote — admin & results display",
   "main": "main.js",
   "scripts": {
