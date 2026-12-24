@@ -61,19 +61,19 @@ function errText(e) {
 const fail = (e) => { console.error(e); toast(errText(e), 'err'); };
 
 /** Modal dialog. Resolves to true / input string, or null when cancelled. */
-function ask({ title, body = '', input = null, ok = t('save'), danger = false, placeholder = '', secret = false }) {
+function ask({ title, body = '', input = null, ok = t('save'), danger = false, placeholder = '', secret = false, multiline = false, cancel = true }) {
   return new Promise((resolve) => {
     const m = $('#modal');
     m.innerHTML = `<div class="modal-card ${danger ? 'danger' : ''}" role="dialog" aria-modal="true">
       <h2>${esc(title)}</h2>${body ? `<div class="muted">${body}</div>` : ''}
-      ${input !== null ? `<input id="mIn" type="${secret ? 'password' : 'text'}" ${secret ? 'autocomplete="off"' : ''} value="${esc(input)}" placeholder="${esc(placeholder)}">` : ''}
-      <div class="row" style="justify-content:flex-end"><button class="btn ghost" id="mNo">${t('cancel')}</button>
+      ${multiline ? `<textarea id="mIn" rows="10" aria-label="${esc(title)}" placeholder="${esc(placeholder)}">${esc(input)}</textarea>` : input !== null ? `<input id="mIn" type="${secret ? 'password' : 'text'}" ${secret ? 'autocomplete="off"' : ''} value="${esc(input)}" placeholder="${esc(placeholder)}">` : ''}
+      <div class="row" style="justify-content:flex-end"><button class="btn ghost" id="mNo" ${cancel ? '' : 'hidden'}>${t('cancel')}</button>
       <button class="btn ${danger ? 'warn' : ''}" id="mOk">${esc(ok)}</button></div></div>`;
     m.hidden = false;
     const done = (v) => { m.hidden = true; m.innerHTML = ''; resolve(v); };
     $('#mNo').onclick = () => done(null);
     $('#mOk').onclick = () => done(input !== null ? $('#mIn').value : true);
-    m.onkeydown = (e) => { if (e.key === 'Escape') done(null); if (e.key === 'Enter' && !danger && e.target.tagName !== 'BUTTON') $('#mOk').click(); };
+    m.onkeydown = (e) => { if (e.key === 'Escape') done(null); if (e.key === 'Enter' && !danger && !['BUTTON', 'TEXTAREA'].includes(e.target.tagName)) $('#mOk').click(); };
     ($('#mIn') || (danger ? $('#mNo') : $('#mOk'))).focus();
   });
 }
@@ -630,6 +630,26 @@ const PRESET_FIELDS = {
   star_rating: ['num', 'en', 'sub', 'img'],
 };
 const MALE_RX = /^(m|male|ชาย)$/i, FEMALE_RX = /^(f|female|หญิง)$/i;
+const CONTESTS = ['costume_contest', 'gender_contest'];
+// Read-only copy of the voter page's "choose" step (voter/app.js renderOptions); keep the two looking alike.
+function previewHtml(tp) {
+  const L = (o, k) => (A.lang === 'en' && o[k + '_en']) || o[k] || '';
+  const type = tp.ballot_type, cfg = tp.ballot_config;
+  const hint = type === 'multi' ? t('pvMulti', cfg.max_choices) : type === 'ranked' ? t('pvRanked', cfg.rank_points.length)
+    : type === 'stars' ? t('pvStars', cfg.max_stars) : type === 'yes_no' ? t('pvYesNo') : '';
+  const cats = [...new Set(tp.options.map((o) => o.category || ''))];
+  const card = (o) => `<div class="pv-opt">
+      ${o.image_url ? `<span class="pv-img">${t('pvImage')}</span>` : ''}${o.number ? `<span class="pv-num">${esc(o.number)}</span>` : ''}
+      <b>${esc(L(o, 'label'))}</b>${L(o, 'subtitle') ? `<small>${esc(L(o, 'subtitle'))}</small>` : ''}
+      ${personText(o) ? `<small>${ic('user')} ${esc(personText(o))}</small>` : ''}
+      ${type === 'stars' ? `<span class="pv-stars" aria-hidden="true">${'★'.repeat(cfg.max_stars)}</span>` : ''}</div>`;
+  return `<div class="pv" tabindex="0" role="region" aria-label="${t('pvTitle')}">
+    <h3>${esc(L(tp, 'title') || t('pvNoTitle'))}</h3>${L(tp, 'description') ? `<p>${esc(L(tp, 'description'))}</p>` : ''}
+    ${tp.close_at ? `<p>${t('closeAt')} ${esc(fmtDate(tp.close_at))}</p>` : ''}
+    ${tp.options.length ? cats.map((c, i) => `${cats.length > 1 ? `<div class="pv-cat"><span class="badge">${t('pvCat', i + 1, cats.length)}</span><b>${esc(c || t('general'))}</b></div>` : ''}
+      ${hint ? `<p>${hint}</p>` : ''}<div class="pv-opts ${type === 'stars' ? 'one' : ''}">${tp.options.filter((o) => (o.category || '') === c).map(card).join('')}</div>`).join('')
+    : `<p>${t('pvEmpty')}</p>`}</div><p class="hint">${t('pvNote')}</p>`;
+}
 const rowFilled = (r) => $$('input:not([type=checkbox]), textarea', r).some((i) => i.value.trim());
 function editTopic(id) {
   A.editing = id;
@@ -702,7 +722,7 @@ function editTopic(id) {
       <div class="hint" id="personHint">${ic('user')} ${t('personHint')}</div>
       <label class="check"><input type="checkbox" id="showAllF">${t('showAllFields')}</label>
       <div id="opts" class="grid" style="gap:10px">${tp.options.map(optRow).join('')}</div>
-      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="fillD" ${tp.preset === 'gender_contest' ? 'hidden' : ''}>${ic('users')}${t('fillGroups')} (${A.depts.length})</button><button type="button" class="btn ghost sm" id="genG" ${tp.preset === 'gender_contest' ? '' : 'hidden'}>${ic('users')}${t('genFromRoster')}</button></div>`}</div></div>
+      ${locked ? '' : `<div class="row"><button type="button" class="btn ghost sm" id="addO">＋ ${t('addOption')}</button><button type="button" class="btn ghost sm" id="pasteO">${ic('list')}${t('pasteNames')}</button><button type="button" class="btn ghost sm" id="fillD" ${tp.preset === 'gender_contest' ? 'hidden' : ''}>${ic('users')}${t('fillGroups')} (${A.depts.length})</button><button type="button" class="btn ghost sm" id="genG" ${tp.preset === 'gender_contest' ? '' : 'hidden'}>${ic('users')}${t('genFromRoster')}</button></div>`}</div></div>
     <details class="fold"><summary>${t('secAdvanced')}</summary><div class="fold-body">
     <fieldset><legend>${t('ballot')}</legend>
       <div class="grid g3">
@@ -722,7 +742,7 @@ function editTopic(id) {
       <div class="hint">${t('turnoutHint')}</div>
       <label class="check"><input type="checkbox" id="fUndo" ${tp.allow_undo ? 'checked' : ''}>${t('allowUndo')}</label>
       <div class="hint">${ic('lock')} ${t('allowUndoHint')}</div></fieldset></div></details>
-    <div class="save-bar"><span class="small" id="saveNote" style="color:var(--warn)"></span><span class="spacer"></span><button class="btn" id="saveT">${t('saveTopic')}</button></div></form>`;
+    <div class="save-bar"><span class="small" id="saveNote" style="color:var(--warn)"></span><span class="spacer"></span><button type="button" class="btn ghost" id="pvT">${t('pvTitle')}</button><button class="btn" id="saveT">${t('saveTopic')}</button></div></form>`;
 
   const optsEl = $('#opts');
   const renumber = () => $$('.opt-card .n', optsEl).forEach((n, i) => { n.textContent = i + 1; });
@@ -734,7 +754,7 @@ function editTopic(id) {
     const cat = $('.oCat', row);
     $$('[data-cat]', row).forEach((b) => { b.onclick = () => { cat.value = b.dataset.cat; }; });
     // only in the contests: elsewhere "M" may mean something else, such as a shirt size
-    cat.onchange = () => { if (!['costume_contest', 'gender_contest'].includes($('#fPreset').value)) return; const v = cat.value.trim(); cat.value = MALE_RX.test(v) ? MALE : FEMALE_RX.test(v) ? FEMALE : v; };
+    cat.onchange = () => { if (!CONTESTS.includes($('#fPreset').value)) return; const v = cat.value.trim(); cat.value = MALE_RX.test(v) ? MALE : FEMALE_RX.test(v) ? FEMALE : v; };
   });
   bindRows();
   const applyFields = () => {
@@ -752,10 +772,31 @@ function editTopic(id) {
   };
   $('#showAllF').onchange = applyFields;
   if ($('#addO')) $('#addO').onclick = () => { optsEl.insertAdjacentHTML('beforeend', optRow({ label: '' }, optsEl.children.length)); bindRows(); $$('.oTh', optsEl).at(-1).focus(); };
+  const dropBlank = () => $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !rowFilled(r)) r.remove(); });
+  // one name per line; in a contest a line that only says ชาย / หญิง sets the category of the names below it
+  if ($('#pasteO')) $('#pasteO').onclick = async () => {
+    const contest = CONTESTS.includes($('#fPreset').value);
+    const text = await ask({ title: t('pasteNames'), body: t(contest ? 'pasteHintContest' : 'pasteHint'), input: '', multiline: true, ok: t('addOption'), placeholder: t(contest ? 'pastePhContest' : 'pastePh') });
+    if (!text || !text.trim() || !form.isConnected) return;
+    dropBlank();
+    const key = (cat, name) => `${cat}|${name}`;
+    const have = new Set($$('.opt-card', optsEl).map((r) => key($('.oCat', r).value.trim(), $('.oTh', r).value.trim())));
+    let cat = '', added = 0, skipped = 0;
+    text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach((line) => {
+      const head = line.replace(/\s*:$/, '');
+      if (contest && MALE_RX.test(head)) { cat = MALE; return; }
+      if (contest && FEMALE_RX.test(head)) { cat = FEMALE; return; }
+      if (have.has(key(cat, line))) { skipped++; return; }
+      have.add(key(cat, line)); added++;
+      optsEl.insertAdjacentHTML('beforeend', optRow({ label: line, category: cat }, optsEl.children.length));
+    });
+    renumber(); bindRows(); syncAll();
+    toast(t('pasteDone', added, skipped), 'ok');
+  };
   const fillGroups = () => {
     const have = new Set($$('.oGroup', optsEl).map((s) => s.value).filter(Boolean));
     groups.filter((g) => !have.has(g)).forEach((g) => optsEl.insertAdjacentHTML('beforeend', optRow({ label: g, group_name: g }, optsEl.children.length)));
-    $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !rowFilled(r)) r.remove(); });
+    dropBlank();
     renumber(); bindRows();
   };
   if ($('#fillD')) $('#fillD').onclick = fillGroups;
@@ -765,7 +806,7 @@ function editTopic(id) {
       const emps = (await rpc('admin_list_employees')).filter((e) => e.gender);
       if (!emps.length) { toast(t('genNone'), 'err'); return; }
       // keep typed rows; drop only blank unsaved ones, and skip people already listed (re-click must not duplicate)
-      $$('.opt-card', optsEl).forEach((r) => { if (!r.dataset.id && !rowFilled(r)) r.remove(); });
+      dropBlank();
       const have = new Set($$('.opt-card', optsEl).map((r) => `${$('.oCat', r).value.trim()}|${$('.oTh', r).value.trim()}|${$('.oGroup', r).value}`));
       const sorted = [...emps].sort((a, b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`, 'th'));
       let n = optsEl.children.length;
@@ -811,12 +852,7 @@ function editTopic(id) {
     if (!await ask({ title: t('delete'), body: esc(t('confirmDelete')) + `<br><b>${esc(tTitle(tp))}</b>`, ok: t('delete'), danger: true })) return;
     try { await rpc('admin_delete_topic', { p_topic: id }); A.editing = null; if (A.topicId === id) A.topicId = null; await loadTopics(); viewTopics(); } catch (e) { fail(e); }
   };
-  $('#tForm').onsubmit = async (e) => {
-    e.preventDefault();
-    const noTh = $$('.opt-card', optsEl).find((r) => !$('.oTh', r).value.trim() && $$('input', r).some((i) => i.value.trim()));
-    if (noTh) { toast(t('needLabelTh'), 'err'); $('.oTh', noTh).focus(); return; }
-    const iso = (v) => (v ? new Date(v).toISOString() : null);
-    const type = $('#fType').value;
+  const readConfig = (type) => {
     const bcfg = {};
     if (type === 'multi') bcfg.max_choices = Math.min(50, Math.max(1, Math.round(Number($('#fMaxC').value) || 3)));
     if (type === 'ranked') {
@@ -824,19 +860,37 @@ function editTopic(id) {
       bcfg.rank_points = pts.length ? pts : [3, 2, 1];
     }
     if (type === 'stars') bcfg.max_stars = Math.min(10, Math.max(1, Math.round(Number($('#fMaxS').value) || 5)));
+    return bcfg;
+  };
+  const readOptions = () => $$('.opt-card[data-id]', optsEl).map((r) => ({
+    id: r.dataset.id || undefined, label: $('.oTh', r).value.trim(), label_en: $('.oEn', r).value.trim(),
+    number: $('.oNum', r).value.trim(), subtitle: $('.oSub', r).value.trim(), subtitle_en: $('.oSubEn', r).value.trim(),
+    image_url: $('.oImg', r).value.trim(), group_name: $('.oGroup', r).value, category: $('.oCat', r).value.trim(),
+    person_name: $('.oName', r).value.trim(), person_title: $('.oPos', r).value.trim(),
+  })).filter((o) => o.label);
+  $('#pvT').onclick = () => {
+    const type = $('#fType').value;
+    let options = readOptions();
+    // same three options admin_save_topic creates for a new yes / no topic
+    if (type === 'yes_no' && !id && !options.length) options = [['เห็นด้วย', 'Yes'], ['ไม่เห็นด้วย', 'No'], ['งดออกเสียง', 'Abstain']].map(([label, label_en]) => ({ label, label_en }));
+    ask({ title: t('pvTitle'), ok: t('pvClose'), cancel: false, body: previewHtml({
+      title: $('#fTitle').value.trim(), title_en: $('#fTitleEn').value.trim(), description: $('#fDesc').value.trim(), description_en: $('#fDescEn').value.trim(),
+      close_at: $('#fClose').value, ballot_type: type, ballot_config: readConfig(type), options }) });
+  };
+  $('#tForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const noTh = $$('.opt-card', optsEl).find((r) => !$('.oTh', r).value.trim() && $$('input', r).some((i) => i.value.trim()));
+    if (noTh) { toast(t('needLabelTh'), 'err'); $('.oTh', noTh).focus(); return; }
+    const iso = (v) => (v ? new Date(v).toISOString() : null);
+    const type = $('#fType').value;
     const payload = {
       id: id || undefined, title: $('#fTitle').value, title_en: $('#fTitleEn').value, description: $('#fDesc').value, description_en: $('#fDescEn').value,
       open_at: iso($('#fOpen').value), close_at: iso($('#fClose').value),
-      preset: $('#fPreset').value || null, ballot_type: type, ballot_config: bcfg,
+      preset: $('#fPreset').value || null, ballot_type: type, ballot_config: readConfig(type),
       scoring_mode: $('#fScoring').value, voter_mode: $('#fVoter').value, block_self_group: $('#fBlock').checked,
       min_turnout_pct: Math.min(100, Math.max(0, Number($('#fMin').value) || 0)),
       exclude_low_turnout: $('#fEx').checked, allow_undo: $('#fUndo').checked,
-      options: $$('.opt-card[data-id]', optsEl).map((r) => ({
-        id: r.dataset.id || undefined, label: $('.oTh', r).value.trim(), label_en: $('.oEn', r).value.trim(),
-        number: $('.oNum', r).value.trim(), subtitle: $('.oSub', r).value.trim(), subtitle_en: $('.oSubEn', r).value.trim(),
-        image_url: $('.oImg', r).value.trim(), group_name: $('.oGroup', r).value, category: $('.oCat', r).value.trim(),
-        person_name: $('.oName', r).value.trim(), person_title: $('.oPos', r).value.trim(),
-      })).filter((o) => o.label),
+      options: readOptions(),
     };
     if (tp.allow_undo && !payload.allow_undo && tp.votes > 0
         && !await ask({ title: t('allowUndo'), body: esc(t('allowUndoHint')), ok: t('save'), danger: true })) return;
